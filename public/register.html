@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4ed">
+  <title>Create account — Rally</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body>
+  <main>
+    <div class="brand">↗ rally</div>
+    <h1 id="heading">Create your account</h1>
+    <p id="intro">Follow tournaments, or set up a club and invite your players.</p>
+    <p class="error" id="error" role="alert" hidden></p>
+    <button id="acceptInvite" type="button" hidden></button>
+    <div id="signIn">
+      <div id="googleBlock" hidden>
+        <a class="google" id="googleLink" href="/auth/google">Continue with Google</a>
+        <div class="divider">or</div>
+      </div>
+      <form id="authForm" data-mode="register">
+        <label>Your name<input name="name" autocomplete="name" maxlength="50" required></label>
+        <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+        <label>Password (8 characters or more)<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+        <label id="clubField">Club name (optional)<input name="clubName" maxlength="60" placeholder="e.g. Riverside Pickleball Club"></label>
+        <button type="submit">Create account</button>
+      </form>
+      <p class="switch">Already have an account? <a id="switchLink" href="/login">Log in</a></p>
+    </div>
+  </main>
+  <script src="/auth-page.js"></script>
+</body>
+</html>

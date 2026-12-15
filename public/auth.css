@@ -1,0 +1,24 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; background: #f5f4ed; color: #17241d; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { width: min(400px, 100%); padding: 30px; background: #fffefa; border: 1px solid #e8e8df; border-radius: 17px; box-shadow: 0 12px 35px #2633280d; }
+.brand { font-size: 22px; font-weight: 850; color: #245c3d; }
+h1 { margin: 16px 0 6px; font-size: 26px; letter-spacing: -1px; }
+p { margin: 0 0 18px; color: #6b746d; font-size: 16px; line-height: 1.5; }
+form { display: grid; gap: 12px; }
+label { display: grid; gap: 5px; font-size: 15px; font-weight: 700; color: #4f5b52; }
+input { width: 100%; height: 44px; padding: 0 12px; border: 1px solid #dcded3; border-radius: 9px; font-size: 16px; }
+button, .google { display: flex; align-items: center; justify-content: center; min-height: 44px; border: 0; border-radius: 9px; font: inherit; font-size: 16px; font-weight: 800; cursor: pointer; text-decoration: none; }
+button { background: #245c3d; color: white; }
+button:disabled { opacity: .6; }
+.google { background: white; border: 1px solid #dcded3; color: #17241d; }
+.divider { margin: 14px 0; text-align: center; color: #8b928b; font-size: 14px; }
+.error { margin: 0 0 12px; color: #a3412a; font-weight: 700; }
+.switch { margin: 18px 0 0; text-align: center; }
+a { color: #245c3d; font-weight: 800; }
+.password-field { position: relative; }
+.password-field input { padding-right: 48px; }
+.password-field .eye { position: absolute; top: 0; right: 0; width: 44px; height: 44px; padding: 0; background: transparent; color: #6b746d; }
+.eye svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.eye .slash { display: none; }
+.eye[aria-pressed="true"] .slash { display: inline; }

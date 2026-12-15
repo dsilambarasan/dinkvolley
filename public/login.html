@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4ed">
+  <title>Log in — Rally</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body>
+  <main>
+    <div class="brand">↗ rally</div>
+    <h1 id="heading">Welcome back</h1>
+    <p id="intro">Log in to your club.</p>
+    <p class="error" id="error" role="alert" hidden></p>
+    <button id="acceptInvite" type="button" hidden></button>
+    <div id="signIn">
+      <div id="googleBlock" hidden>
+        <a class="google" id="googleLink" href="/auth/google">Continue with Google</a>
+        <div class="divider">or</div>
+      </div>
+      <form id="authForm" data-mode="login">
+        <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+        <button type="submit">Log in</button>
+      </form>
+      <p class="switch">New here? <a id="switchLink" href="/register">Create an account</a></p>
+    </div>
+  </main>
+  <script src="/auth-page.js"></script>
+</body>
+</html>
