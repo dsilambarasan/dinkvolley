@@ -139,7 +139,7 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret }) {
        JOIN users u ON u.id = s.user_id
        LEFT JOIN clubs c ON c.id = s.club_id
        LEFT JOIN memberships m ON m.club_id = s.club_id AND m.user_id = s.user_id
-       WHERE s.token_hash = $1 AND s.expires_at > NOW() AND (s.club_id IS NULL OR m.user_id IS NOT NULL)`,
+       WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.suspended_at IS NULL AND (s.club_id IS NULL OR m.user_id IS NOT NULL)`,
       [hashToken(token)]
     );
     const session = rows[0] ?? null;
@@ -226,11 +226,12 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret }) {
   router.post("/api/auth/login", rateLimit, async (request, response) => {
     const email = text(request.body?.email).toLowerCase();
     const password = typeof request.body?.password === "string" ? request.body.password.slice(0, 128) : "";
-    const { rows } = await pool.query("SELECT id, name, password_hash FROM users WHERE LOWER(email) = $1", [email]);
+    const { rows } = await pool.query("SELECT id, name, password_hash, suspended_at FROM users WHERE LOWER(email) = $1", [email]);
     const user = rows[0];
     if (!user || !(await verifyPassword(password, user.password_hash))) {
       throw new HttpError(401, "Wrong email or password.");
     }
+    if (user.suspended_at) throw new HttpError(403, "This account is suspended. Ask a club admin for help.");
     const clubId = await transaction((db) => chooseClub(db, user, text(request.body?.invite)));
     await startSession(response, user.id, clubId);
     response.json({ ok: true });
@@ -258,7 +259,8 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret }) {
       "SELECT COUNT(*)::int AS count FROM join_requests WHERE club_id = $1",
       [role === "admin" ? clubId : null]
     );
-    response.json({ isSuper: request.session.isSuper, pendingRequests: pending[0].count, userId: String(userId), name, email, role, clubId: clubId === null ? null : String(clubId), clubName, clubs, members });
+    const { rows: photo } = await pool.query("SELECT (avatar IS NOT NULL) AS has, avatar_version AS version FROM users WHERE id = $1", [userId]);
+    response.json({ avatar: photo[0].has ? photo[0].version : null, hasPassword: Boolean((await pool.query("SELECT 1 FROM users WHERE id = $1 AND password_hash IS NOT NULL", [userId])).rowCount), isSuper: request.session.isSuper, pendingRequests: pending[0].count, userId: String(userId), name, email, role, clubId: clubId === null ? null : String(clubId), clubName, clubs, members });
   });
 
   router.post("/api/me/club", requireAuth, async (request, response) => {
@@ -415,6 +417,11 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret }) {
         const usableInvite = (await findInvite(db, invite)) ? invite : "";
         return { userId: rows[0].id, clubId: await chooseClub(db, rows[0], usableInvite) };
       });
+      const { rows: standing } = await pool.query("SELECT suspended_at FROM users WHERE id = $1", [userId]);
+      if (standing[0]?.suspended_at) {
+        response.redirect("/login?error=suspended");
+        return;
+      }
       await startSession(response, userId, clubId);
       response.redirect("/");
     } catch (error) {
@@ -426,4 +433,4 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret }) {
   return { router, requireAuth, requireClub, loadSession };
 }
 
-module.exports = { createAuth, hashPassword, HttpError };
+module.exports = { createAuth, hashPassword, verifyPassword, HttpError };

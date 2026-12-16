@@ -1,6 +1,6 @@
-# Rally
+# DinkVolley
 
-Rally is a small Node.js and PostgreSQL app. The browser talks to the Express API; only the server connects to PostgreSQL, so database credentials stay out of the browser.
+DinkVolley is a small Node.js and PostgreSQL app. The browser talks to the Express API; only the server connects to PostgreSQL, so database credentials stay out of the browser.
 
 ## Local setup (macOS)
 
@@ -65,7 +65,7 @@ Open the app at exactly the `APP_URL` address.
 
 ### Phone app
 
-Rally can be added to a phone's home screen. This needs it hosted over HTTPS: set `APP_URL` to the public address and `HOST=0.0.0.0` if your host requires it. Behind a reverse proxy, login attempt limits are shared by all visitors unless Express `trust proxy` is configured.
+DinkVolley can be added to a phone's home screen. This needs it hosted over HTTPS: set `APP_URL` to the public address and `HOST=0.0.0.0` if your host requires it. Behind a reverse proxy, login attempt limits are shared by all visitors unless Express `trust proxy` is configured.
 
 ## Regular games and profiles
 
@@ -91,7 +91,7 @@ A club admin creates a poll with a play date and voting end time, for all member
 
 ## Super admin
 
-A super admin can do anything a club admin can in every club, and has a **Super admin** screen: all accounts with the clubs they belong to (edit name, email, password, memberships), and renaming or deleting clubs and tournaments. The first one must be granted from the computer running Rally; after that, any super admin can grant or remove it for other accounts on the **Super admin** screen (you cannot remove your own):
+A super admin can do anything a club admin can in every club, and has a **Super admin** screen: all accounts with the clubs they belong to (edit name, email, password, memberships), and renaming or deleting clubs and tournaments. The first one must be granted from the computer running DinkVolley; after that, any super admin can grant or remove it for other accounts on the **Super admin** screen (you cannot remove your own):
 
 ```sh
 npm run super-admin -- person@example.com
@@ -100,4 +100,4 @@ npm run super-admin -- person@example.com --remove
 
 ## Donations
 
-Set `DONATE_URL` in `.env` to your donation page (for example a PayPal.Me, Buy Me a Coffee or Stripe Payment Link address starting with `https://`) and restart. A **Donate** button then appears at the top of the app and opens that page. Rally does not process or record payments.
+Set `DONATE_URL` in `.env` to your donation page (for example a PayPal.Me, Buy Me a Coffee or Stripe Payment Link address starting with `https://`) and restart. A **Donate** button then appears at the top of the app and opens that page. DinkVolley does not process or record payments.

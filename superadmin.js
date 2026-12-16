@@ -26,7 +26,8 @@ function createSuperRouter(pool, hashPassword) {
 
   router.get("/overview", async (_request, response) => {
     const [users, memberships, clubs, tournaments, players] = await Promise.all([
-      pool.query(`SELECT id::text AS id, name, email, is_super AS "isSuper" FROM users ORDER BY LOWER(name)`),
+      pool.query(`SELECT id::text AS id, name, email, is_super AS "isSuper", (suspended_at IS NOT NULL) AS suspended,
+                         CASE WHEN avatar IS NULL THEN NULL ELSE avatar_version END AS avatar FROM users ORDER BY LOWER(name)`),
       pool.query(`SELECT m.user_id::text AS "userId", c.id::text AS "clubId", c.name, m.role
                   FROM club_members m JOIN clubs c ON c.id = m.club_id ORDER BY LOWER(c.name)`),
       pool.query(`SELECT c.id::text AS id, c.name, (SELECT COUNT(*)::int FROM club_members m WHERE m.club_id = c.id) AS members
@@ -74,6 +75,73 @@ function createSuperRouter(pool, hashPassword) {
       if (error.code === "23505") return refuse(response, 409, "Another account uses that email.");
       throw error;
     }
+  });
+
+  // Creates an account for someone, optionally placing them in a club.
+  router.post("/users", async (request, response) => {
+    const name = text(request.body?.name);
+    const email = text(request.body?.email).toLowerCase();
+    const password = typeof request.body?.password === "string" ? request.body.password : "";
+    const clubId = text(request.body?.clubId);
+    const role = request.body?.role === "admin" ? "admin" : "member";
+    if (!name || name.length > 50 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return refuse(response, 400, "Enter a name and a valid email.");
+    }
+    if (password.length < 8 || password.length > 128) return refuse(response, 400, "Use a temporary password of 8 to 128 characters.");
+    if (clubId && !isId(clubId)) return refuse(response, 400, "Request is invalid.");
+    const passwordHash = await hashPassword(password);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const { rows } = await client.query(
+        "INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING id::text AS id",
+        [name, email, passwordHash]
+      );
+      if (!rows[0]) {
+        await client.query("ROLLBACK");
+        return refuse(response, 409, "An account with that email already exists.");
+      }
+      if (clubId) {
+        const added = await client.query(
+          "INSERT INTO club_members (club_id, user_id, role) SELECT id, $2, $3 FROM clubs WHERE id = $1", [clubId, rows[0].id, role]
+        );
+        if (!added.rowCount) {
+          await client.query("ROLLBACK");
+          return refuse(response, 404, "That club was not found.");
+        }
+      }
+      await client.query("COMMIT");
+      response.status(201).json({ id: rows[0].id });
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  });
+
+  // Suspending blocks sign-in and signs the person out everywhere. Their clubs, games and results stay as they are.
+  router.put("/users/:userId/suspend", async (request, response) => {
+    const { userId } = request.params;
+    const suspended = request.body?.suspended;
+    if (!isId(userId) || typeof suspended !== "boolean") return refuse(response, 400, "Request is invalid.");
+    if (suspended && userId === String(request.session.userId)) return refuse(response, 409, "You cannot suspend your own account.");
+    const result = await pool.query(
+      `UPDATE users SET suspended_at = CASE WHEN $2 THEN COALESCE(suspended_at, NOW()) ELSE NULL END
+       WHERE id = $1 AND (NOT $2 OR NOT is_super)`, [userId, suspended]
+    );
+    if (!result.rowCount) {
+      const exists = await pool.query("SELECT 1 FROM users WHERE id = $1", [userId]);
+      return exists.rowCount ? refuse(response, 409, "Remove super admin from this account before suspending it.") : refuse(response, 404, "Not found.");
+    }
+    if (suspended) await pool.query("DELETE FROM sessions WHERE user_id = $1", [userId]);
+    response.json({ ok: true });
+  });
+
+  // For photos that should not be shown.
+  router.delete("/users/:userId/avatar", async (request, response) => {
+    if (!isId(request.params.userId)) return refuse(response, 400, "Request is invalid.");
+    done(response, await pool.query("UPDATE users SET avatar = NULL, avatar_version = avatar_version + 1 WHERE id = $1", [request.params.userId]));
   });
 
   // Makes someone a super admin, or takes it away. You cannot remove your own, so one always remains.

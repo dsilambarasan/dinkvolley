@@ -298,3 +298,10 @@ CREATE TABLE IF NOT EXISTS court_finishes (
 
 -- Entering a finishing court also puts the player on the priority list, in the order entered.
 ALTER TABLE court_finishes ADD COLUMN IF NOT EXISTS entered_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+-- A small profile photo (JPEG) kept with the account; the version changes whenever it does.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar BYTEA;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_version INTEGER NOT NULL DEFAULT 0;
+
+-- A suspended account cannot sign in or use the app. Nothing it owns is removed.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ;

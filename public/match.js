@@ -1,3 +1,11 @@
+// A finished match can be edited until the tournament is completed. In a knockout, not once a later round has a result.
+function canEditResult(tournament, round, match) {
+  if (tournament.status !== "in_progress" || match.status !== "completed") return false;
+  if (tournament.format !== "single_elimination") return true;
+  return !tournament.rounds.some((later) => later.number > round.number &&
+    later.matches.some((entry) => entry.status === "completed" || entry.scoreA > 0 || entry.scoreB > 0));
+}
+
 // Live scoreboard for a tournament match or a regular game. Club members score; everyone else watches.
 function createMatchBoard({ requestApi, post, notify, onError, onClose }) {
   const $ = (id) => document.getElementById(id);
@@ -31,6 +39,7 @@ function createMatchBoard({ requestApi, post, notify, onError, onClose }) {
     for (const button of dialog.querySelectorAll("[data-delta]")) {
       button.disabled = button.dataset.delta === "1" ? won : match[`score${button.dataset.side.toUpperCase()}`] === 0;
     }
+    $("matchEdit").hidden = !view.canEdit;
     $("matchFinish").hidden = !won;
     $("matchFinish").textContent = won ? `Confirm ${leader.name} as winner` : "";
     const walkover = $("matchForfeit");
@@ -75,6 +84,7 @@ function createMatchBoard({ requestApi, post, notify, onError, onClose }) {
           live: tournament.status === "in_progress" && round.status === "active" && match.status === "pending",
           finished: Boolean(match.winnerName),
           canScore: tournament.canManage,
+          canEdit: tournament.canManage && canEditResult(tournament, round, match),
           match
         };
       }
@@ -120,6 +130,12 @@ function createMatchBoard({ requestApi, post, notify, onError, onClose }) {
   $("matchServe").addEventListener("click", () => change({ serving: 1 - view.match.serving }));
   $("matchReset").addEventListener("click", () => {
     if (confirm("Reset this match to 0 – 0?")) change({ reset: true });
+  });
+  $("matchEdit").addEventListener("click", async () => {
+    try {
+      await post(`${baseUrl()}/reopen`);
+      await refresh();
+    } catch (error) { onError(error); }
   });
   $("matchFinish").addEventListener("click", async () => {
     const { match } = view;

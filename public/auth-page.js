@@ -53,6 +53,7 @@
     }
   });
 
+  if (query.get("error") === "suspended") showError("This account is suspended. Ask a club admin for help.");
   if (query.get("error") === "google") showError("Google sign-in did not work. Try again or use email.");
   if (invite) {
     const suffix = `?invite=${encodeURIComponent(invite)}`;
@@ -80,6 +81,6 @@
       $("acceptInvite").addEventListener("click", () => post("/api/invites/accept", { invite }).catch((error) => showError(error.message)));
     }
   } catch {
-    showError("Cannot reach the Rally server.");
+    showError("Cannot reach the DinkVolley server.");
   }
 })();

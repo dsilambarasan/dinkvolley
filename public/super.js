@@ -44,7 +44,34 @@ function createSuperAdmin({ requestApi, onError, notify, onChange }) {
       event.preventDefault();
       act("PUT", `/users/${user.id}`, { name: name.value, email: email.value, password: password.value }, "Account saved.");
     });
-    card.append(el("strong", "", `${user.name}${user.isSuper ? " · Super admin" : ""}`), form);
+    const head = el("div", "super-head");
+    const initials = user.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+    const avatar = el("span", "avatar");
+    if (user.avatar === null) {
+      avatar.textContent = initials;
+    } else {
+      const photo = el("img");
+      photo.alt = "";
+      photo.src = `/api/profile/avatar/${user.id}?v=${user.avatar}`;
+      avatar.append(photo);
+    }
+    head.append(avatar, el("strong", "", `${user.name}${user.isSuper ? " · Super admin" : ""}`));
+    if (user.suspended) head.append(el("span", "suspended-tag", "Suspended"));
+    card.append(head, form);
+    if (user.avatar !== null) {
+      card.append(button("Remove photo", () => {
+        if (confirm(`Remove ${user.name}'s profile photo?`)) act("DELETE", `/users/${user.id}/avatar`, undefined, "Photo removed.");
+      }));
+    }
+    // Super admins are not suspended directly, so there is always someone who can undo it.
+    if (!user.isSuper || user.suspended) {
+      card.append(button(user.suspended ? "Reactivate account" : "Suspend account", () => {
+        const warning = user.suspended
+          ? `Let ${user.name} sign in again?`
+          : `Suspend ${user.name}? They are signed out now and cannot sign in. Their clubs, games and results stay.`;
+        if (confirm(warning)) act("PUT", `/users/${user.id}/suspend`, { suspended: !user.suspended }, user.suspended ? "Account reactivated." : "Account suspended.");
+      }, user.suspended ? "account-button primary" : "account-button donate-button"));
+    }
     const make = !user.isSuper;
     card.append(button(make ? "Make super admin" : "Remove super admin", () => {
       const warning = make
@@ -90,7 +117,26 @@ function createSuperAdmin({ requestApi, onError, notify, onChange }) {
     return row;
   }
 
+  $("createUserForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await requestApi("/api/super/users", { method: "POST", body: JSON.stringify({
+        name: $("newUserName").value, email: $("newUserEmail").value, password: $("newUserPassword").value,
+        clubId: $("newUserClub").value, role: $("newUserRole").value
+      }) });
+      $("createUserForm").reset();
+      $("createUserPanel").open = false;
+      notify("Account created.");
+      await onChange();
+    } catch (error) { onError(error); }
+    await load();
+  });
+
   function render() {
+    // Keep the chosen club while the list refreshes.
+    const chosenClub = $("newUserClub").value;
+    $("newUserClub").replaceChildren(new Option("No club", ""), ...data.clubs.map((club) => new Option(club.name, club.id)));
+    $("newUserClub").value = data.clubs.some((club) => club.id === chosenClub) ? chosenClub : "";
     const query = $("superSearch").value.trim().toLowerCase();
     const matches = (...values) => values.some((value) => value.toLowerCase().includes(query));
     const fill = (id, nodes, empty) => {

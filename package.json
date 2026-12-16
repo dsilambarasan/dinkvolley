@@ -1,8 +1,8 @@
 {
-  "name": "rally-pickleball",
+  "name": "dinkvolley",
   "version": "1.0.0",
   "private": true,
-  "description": "Rally pickleball scoreboard app",
+  "description": "DinkVolley pickleball scoreboard app",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

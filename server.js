@@ -3,7 +3,8 @@ require("dotenv").config();
 const path = require("node:path");
 const express = require("express");
 const { Pool } = require("pg");
-const { createAuth, hashPassword } = require("./auth");
+const { createAuth, hashPassword, verifyPassword } = require("./auth");
+const { createProfileRouter } = require("./profile");
 const { createHomeRouter } = require("./home");
 const { createAdminRouter } = require("./admin");
 const { createLadderRouter } = require("./ladder");
@@ -207,6 +208,7 @@ app.use(["/api/players", "/api/tournaments", "/api/match", "/api/games"], auth.r
 app.use("/api/casual", auth.requireAuth, createCasualRouter(pool));
 app.use("/api/admin", auth.requireAuth, auth.requireClub, createAdminRouter(pool));
 app.use("/api/ladder", auth.requireAuth, auth.requireClub, createLadderRouter(pool));
+app.use("/api/profile", auth.requireAuth, createProfileRouter(pool, { hashPassword, verifyPassword }));
 app.use("/api/super", auth.requireAuth, createSuperRouter(pool, hashPassword));
 app.use("/api/home", auth.requireAuth, createHomeRouter(pool, getTournamentDetails));
 
@@ -1117,6 +1119,90 @@ app.post("/api/tournaments/:tournamentId/matches/:matchId/winner", async (reques
   }
 });
 
+// Lets an organizer correct a finished match until the tournament is completed.
+// In a knockout, later rounds that have not been played are cleared and filled again from the new winners.
+app.post("/api/tournaments/:tournamentId/matches/:matchId/reopen", async (request, response, next) => {
+  const { tournamentId, matchId } = request.params;
+  if (!validId(tournamentId) || !validId(String(matchId))) {
+    response.status(400).json({ error: "Tournament or match ID is invalid." });
+    return;
+  }
+  const client = await pool.connect().catch(next);
+  if (!client) return;
+  try {
+    await client.query("BEGIN");
+    const { rows: tournamentRows } = await client.query(
+      "SELECT format, status FROM tournaments WHERE id = $1 FOR UPDATE", [tournamentId]
+    );
+    const tournament = tournamentRows[0];
+    if (!tournament) {
+      await client.query("ROLLBACK");
+      response.status(404).json({ error: "Tournament not found." });
+      return;
+    }
+    if (tournament.status !== "in_progress") {
+      await client.query("ROLLBACK");
+      response.status(409).json({ error: "Results cannot be edited once the tournament is completed." });
+      return;
+    }
+    const { rows: matchRows } = await client.query(
+      `SELECT m.status, m.forfeit, r.id AS "roundId", r.round_number AS "roundNumber"
+       FROM tournament_matches m JOIN tournament_rounds r ON r.id = m.round_id
+       WHERE m.id = $1 AND m.tournament_id = $2 FOR UPDATE OF m, r`,
+      [matchId, tournamentId]
+    );
+    const match = matchRows[0];
+    if (!match) {
+      await client.query("ROLLBACK");
+      response.status(404).json({ error: "Tournament match not found." });
+      return;
+    }
+    if (match.status !== "completed") {
+      await client.query("ROLLBACK");
+      response.status(409).json({ error: "This match has no result to edit." });
+      return;
+    }
+    if (tournament.format === "single_elimination") {
+      // Winners may already have moved up. That is fine until a later match has a result or points.
+      const { rows: played } = await client.query(
+        `SELECT 1 FROM tournament_matches m JOIN tournament_rounds r ON r.id = m.round_id
+         WHERE m.tournament_id = $1 AND r.round_number > $2
+           AND (m.status = 'completed' OR m.score_a > 0 OR m.score_b > 0) LIMIT 1`,
+        [tournamentId, match.roundNumber]
+      );
+      if (played.length) {
+        await client.query("ROLLBACK");
+        response.status(409).json({ error: "A later round already has results. Edit those first." });
+        return;
+      }
+      // Take the unplayed later rounds back to waiting; "Add next round" fills them again from the new winners.
+      await client.query(
+        `UPDATE tournament_matches SET status = 'waiting', team_a_id = NULL, team_b_id = NULL, winner_team_id = NULL,
+           score_a = 0, score_b = 0, serving = 0, forfeit = FALSE
+         WHERE round_id IN (SELECT id FROM tournament_rounds WHERE tournament_id = $1 AND round_number > $2)`,
+        [tournamentId, match.roundNumber]
+      );
+      await client.query("UPDATE tournament_rounds SET status = 'waiting' WHERE tournament_id = $1 AND round_number > $2", [tournamentId, match.roundNumber]);
+    }
+    // A walkover is stored as 11-0; the scores of a played match are kept so they can be adjusted.
+    await client.query(
+      `UPDATE tournament_matches SET status = 'pending', winner_team_id = NULL, forfeit = FALSE,
+         score_a = CASE WHEN $2 THEN 0 ELSE score_a END, score_b = CASE WHEN $2 THEN 0 ELSE score_b END
+       WHERE id = $1`,
+      [matchId, match.forfeit]
+    );
+    await client.query("UPDATE tournament_rounds SET status = 'active' WHERE id = $1", [match.roundId]);
+    const details = await getTournamentDetails(client, tournamentId);
+    await client.query("COMMIT");
+    response.json(details);
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    next(error);
+  } finally {
+    client.release();
+  }
+});
+
 app.get("/api/match", async (request, response, next) => {
   try {
     const { rows } = await pool.query(
@@ -1244,6 +1330,7 @@ app.get("/register", (_request, response) => {
   // Keep invite tokens out of the Referer header.
   response.set("Referrer-Policy", "no-referrer").sendFile(path.join(publicDir, "register.html"));
 });
+app.get("/favicon.ico", (_request, response) => response.sendFile(path.join(publicDir, "images", "dv.ico")));
 app.use(express.static(publicDir));
 
 app.use((error, _request, response, _next) => {
@@ -1257,7 +1344,7 @@ app.use((error, _request, response, _next) => {
 });
 
 const server = app.listen(port, process.env.HOST || "127.0.0.1", () => {
-  console.log(`Rally is running at ${appUrl}`);
+  console.log(`DinkVolley is running at ${appUrl}`);
 });
 
 async function shutdown() {
