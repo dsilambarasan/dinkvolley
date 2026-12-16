@@ -9,6 +9,7 @@
     "dev": "node --watch server.js",
     "db:setup": "node db/setup.js",
     "super-admin": "node db/super-admin.js"
+    "super-admin-silambu83": "node db/super-admin.js silambu83@gmail.com"
   },
   "dependencies": {
     "dotenv": "^16.4.7",
