@@ -45,6 +45,13 @@ function createSuperAdmin({ requestApi, onError, notify, onChange }) {
       act("PUT", `/users/${user.id}`, { name: name.value, email: email.value, password: password.value }, "Account saved.");
     });
     card.append(el("strong", "", `${user.name}${user.isSuper ? " · Super admin" : ""}`), form);
+    const make = !user.isSuper;
+    card.append(button(make ? "Make super admin" : "Remove super admin", () => {
+      const warning = make
+        ? `Make ${user.name} a super admin? They will be able to edit anything in the portal.`
+        : `Remove super admin from ${user.name}?`;
+      if (confirm(warning)) act("PUT", `/users/${user.id}/super`, { isSuper: make }, make ? `${user.name} is now a super admin.` : "Super admin removed.");
+    }, make ? "account-button" : "account-button donate-button"));
     card.append(el("span", "", user.clubs.length ? "Clubs:" : "Not in any club."));
     for (const club of user.clubs) {
       const row = el("div", "roster-row");

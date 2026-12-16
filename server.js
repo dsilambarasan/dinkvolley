@@ -16,6 +16,8 @@ if (!process.env.DATABASE_URL) {
 }
 
 const app = express();
+// Behind Nginx or Caddy on the same machine, take the visitor's address from the proxy (login limits are per address).
+app.set("trust proxy", "loopback");
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const port = Number(process.env.PORT) || 3000;
 const tournamentFormats = ["single_elimination", "round_robin"];

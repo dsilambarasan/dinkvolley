@@ -76,6 +76,25 @@ function createSuperRouter(pool, hashPassword) {
     }
   });
 
+  // Makes someone a super admin, or takes it away. You cannot remove your own, so one always remains.
+  router.put("/users/:userId/super", async (request, response) => {
+    const { userId } = request.params;
+    const isSuper = request.body?.isSuper;
+    if (!isId(userId) || typeof isSuper !== "boolean") return refuse(response, 400, "Request is invalid.");
+    if (!isSuper && userId === String(request.session.userId)) {
+      return refuse(response, 409, "You cannot remove your own super admin role. Ask another super admin to do it.");
+    }
+    const result = await pool.query("UPDATE users SET is_super = $2 WHERE id = $1", [userId, isSuper]);
+    if (result.rowCount && !isSuper) {
+      // Anyone now outside the club they were viewing as a super admin is moved out of it.
+      await pool.query(
+        `UPDATE sessions SET club_id = NULL WHERE user_id = $1
+         AND club_id NOT IN (SELECT club_id FROM club_members WHERE user_id = $1)`, [userId]
+      );
+    }
+    done(response, result);
+  });
+
   // Adds a user to a club, or changes their role there.
   router.put("/clubs/:clubId/members/:userId", async (request, response) => {
     const { clubId, userId } = request.params;

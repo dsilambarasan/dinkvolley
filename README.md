@@ -91,7 +91,7 @@ A club admin creates a poll with a play date and voting end time, for all member
 
 ## Super admin
 
-A super admin can do anything a club admin can in every club, and has a **Super admin** screen: all accounts with the clubs they belong to (edit name, email, password, memberships), and renaming or deleting clubs and tournaments. It can only be granted from the computer running Rally:
+A super admin can do anything a club admin can in every club, and has a **Super admin** screen: all accounts with the clubs they belong to (edit name, email, password, memberships), and renaming or deleting clubs and tournaments. The first one must be granted from the computer running Rally; after that, any super admin can grant or remove it for other accounts on the **Super admin** screen (you cannot remove your own):
 
 ```sh
 npm run super-admin -- person@example.com
