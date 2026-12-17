@@ -8,11 +8,13 @@ const { createAuth, hashPassword, verifyPassword } = require("./auth");
 const { createProfileRouter } = require("./profile");
 const { createMailer, resetEmail, welcomeEmail, passwordChangedEmail, notify } = require("./mail");
 const { createContactRouter } = require("./contact");
+const { createBoardRouter } = require("./board");
 const { createHomeRouter } = require("./home");
 const { createAdminRouter } = require("./admin");
 const { createLadderRouter } = require("./ladder");
 const { createSuperRouter } = require("./superadmin");
 const { createCasualRouter } = require("./casual");
+const formats = require("./formats");
 
 if (!process.env.DATABASE_URL) {
   console.error("DATABASE_URL is required. Copy .env.example to .env and configure it.");
@@ -24,7 +26,7 @@ const app = express();
 app.set("trust proxy", "loopback");
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const port = Number(process.env.PORT) || 3000;
-const tournamentFormats = ["single_elimination", "round_robin"];
+const tournamentFormats = formats.formatNames;
 const tournamentCategories = ["recreational", "competitive"];
 const validId = (id) => typeof id === "string" && /^\d+$/.test(id);
 
@@ -75,7 +77,7 @@ async function getTournamentDetails(db, tournamentId) {
     `SELECT id::text AS id, name, format, status, created_at AS "createdAt",
             started_at AS "startedAt", completed_at AS "completedAt",
             is_public AS "isPublic", venue, latitude, longitude,
-            start_date::text AS "startDate", end_date::text AS "endDate", category
+            start_date::text AS "startDate", end_date::text AS "endDate", category, settings
      FROM tournaments WHERE id = $1`,
     [tournamentId]
   );
@@ -83,12 +85,12 @@ async function getTournamentDetails(db, tournamentId) {
   if (!tournament) return null;
 
   const { rows: teams } = await db.query(
-    `SELECT id::text AS id, name, players, seed
-     FROM tournament_teams WHERE tournament_id = $1 ORDER BY seed`,
+    `SELECT id::text AS id, name, players, seed, gender, group_no AS "groupNo", position
+     FROM tournament_teams WHERE tournament_id = $1 AND kind = 'entry' ORDER BY seed`,
     [tournamentId]
   );
   const { rows: rounds } = await db.query(
-    `SELECT id::text AS id, round_number AS number, label, status
+    `SELECT id::text AS id, round_number AS number, label, status, stage
      FROM tournament_rounds WHERE tournament_id = $1 ORDER BY round_number`,
     [tournamentId]
   );
@@ -96,6 +98,7 @@ async function getTournamentDetails(db, tournamentId) {
     `SELECT m.id::text AS id, m.round_id::text AS "roundId",
             m.match_number AS number, m.status,
             m.score_a AS "scoreA", m.score_b AS "scoreB", m.serving, m.forfeit,
+            m.fixture_no AS "fixtureNo", m.label, m.players_a AS "playersA", m.players_b AS "playersB",
             m.winner_team_id::text AS "winnerTeamId",
             winner.name AS "winnerName",
             a.id::text AS "teamAId", a.name AS "teamAName", a.players AS "teamAPlayers",
@@ -132,24 +135,36 @@ async function getTournamentDetails(db, tournamentId) {
       scoreB: match.scoreB,
       serving: match.serving,
       forfeit: match.forfeit,
+      fixtureNo: match.fixtureNo,
+      label: match.label,
       winnerTeamId: match.winnerTeamId,
       winnerName: match.winnerName,
-      teamA: match.teamAId ? { id: match.teamAId, name: match.teamAName, players: match.teamAPlayers } : null,
-      teamB: match.teamBId ? { id: match.teamBId, name: match.teamBName, players: match.teamBPlayers } : null
+      teamA: match.teamAId ? { id: match.teamAId, name: match.teamAName, players: match.teamAPlayers, lineup: match.playersA } : null,
+      teamB: match.teamBId ? { id: match.teamBId, name: match.teamBName, players: match.teamBPlayers, lineup: match.playersB } : null
     });
     matchesByRound.set(match.roundId, roundMatches);
   }
 
+  const fullRounds = rounds.map((round) => ({
+    ...round,
+    matches: matchesByRound.get(round.id) ?? []
+  }));
+  const info = formats.formatInfo[tournament.format];
+  const ladder = tournament.format === "ladder"
+    ? teams.filter((team) => team.position != null).sort((a, b) => a.position - b.position)
+    : undefined;
   return {
     ...tournament,
     teams,
     organizers,
     playerCount: roster.length,
     roster: roster.map((player) => ({ ...player, teamName: teamOf.get(player.name.toLowerCase()) ?? null })),
-    rounds: rounds.map((round) => ({
-      ...round,
-      matches: matchesByRound.get(round.id) ?? []
-    }))
+    rounds: fullRounds,
+    ladder,
+    standings: ["round_robin_groups", "team_league"].includes(tournament.format)
+      ? formats.teamStandings(teams, fullRounds, tournament.format, tournament.settings)
+      : undefined,
+    playerStandings: info.individuals ? formats.playerStandings(fullRounds) : undefined
   };
 }
 
@@ -215,6 +230,7 @@ app.get("/api/config", (_request, response) => {
 app.use(["/api/players", "/api/tournaments", "/api/match", "/api/games"], auth.requireAuth, auth.requireClub);
 app.use("/api/casual", auth.requireAuth, createCasualRouter(pool));
 app.use("/api/admin", auth.requireAuth, auth.requireClub, createAdminRouter(pool));
+app.use("/api/board", auth.requireAuth, auth.requireClub, createBoardRouter(pool));
 app.use("/api/ladder", auth.requireAuth, auth.requireClub, createLadderRouter(pool));
 app.use("/api/profile", auth.requireAuth, createProfileRouter(pool, { hashPassword, verifyPassword, ...emailTools }));
 app.use("/api/super", auth.requireAuth, createSuperRouter(pool, hashPassword, emailTools));
@@ -302,17 +318,120 @@ app.post("/api/tournaments", async (request, response, next) => {
   try {
     const { rows } = await pool.query(
       `WITH created AS (
-         INSERT INTO tournaments (name, format, club_id, start_date, end_date, category)
-         VALUES ($1, $2, $3, $4, $5, $7)
+         INSERT INTO tournaments (name, format, club_id, start_date, end_date, category, settings)
+         VALUES ($1, $2, $3, $4, $5, $7, $8)
          RETURNING id, name, format, status, created_at, start_date, end_date
        ), organizer AS (
          INSERT INTO tournament_organizers (tournament_id, user_id) SELECT id, $6 FROM created
        )
        SELECT id::text AS id, name, format, status, created_at AS "createdAt",
               start_date::text AS "startDate", end_date::text AS "endDate" FROM created`,
-      [name, format, request.session.clubId, ...dates, request.session.userId, category]
+      [name, format, request.session.clubId, ...dates, request.session.userId, category, JSON.stringify(formats.readSettings(format, request.body?.settings))]
     );
     response.status(201).json(await getTournamentDetails(pool, rows[0].id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Team league: the organizer picks who plays each game, from each team's players. Until the game is finished.
+app.put("/api/tournaments/:tournamentId/matches/:matchId/players", async (request, response, next) => {
+  const { tournamentId, matchId } = request.params;
+  const { playersA, playersB } = request.body ?? {};
+  const list = (value) => Array.isArray(value) && value.length <= 2 && value.every((name) => typeof name === "string");
+  if (!validId(matchId) || !list(playersA) || !list(playersB)) {
+    response.status(400).json({ error: "Choose up to two players for each side." });
+    return;
+  }
+  try {
+    const { rows } = await pool.query(
+      `SELECT m.status, t.status AS "tournamentStatus", t.format, a.players AS "rosterA", b.players AS "rosterB"
+       FROM tournament_matches m
+       JOIN tournaments t ON t.id = m.tournament_id
+       LEFT JOIN tournament_teams a ON a.id = m.team_a_id
+       LEFT JOIN tournament_teams b ON b.id = m.team_b_id
+       WHERE m.id = $1 AND m.tournament_id = $2`,
+      [matchId, tournamentId]
+    );
+    const match = rows[0];
+    if (!match) {
+      response.status(404).json({ error: "Match not found." });
+      return;
+    }
+    if (match.format !== "team_league" || !match.rosterA || !match.rosterB) {
+      response.status(409).json({ error: "Players can be chosen for team league games between two teams." });
+      return;
+    }
+    if (!["ready", "in_progress"].includes(match.tournamentStatus) || !["pending", "waiting"].includes(match.status)) {
+      response.status(409).json({ error: "The players can only be changed before the game is finished." });
+      return;
+    }
+    const valid = (chosen, roster) => new Set(chosen).size === chosen.length && chosen.every((name) => roster.includes(name));
+    if (!valid(playersA, match.rosterA) || !valid(playersB, match.rosterB)) {
+      response.status(400).json({ error: "Players must come from the team's own player list." });
+      return;
+    }
+    await pool.query(
+      "UPDATE tournament_matches SET players_a = $1, players_b = $2 WHERE id = $3",
+      [playersA.length ? playersA : null, playersB.length ? playersB : null, matchId]
+    );
+    response.json(await getTournamentDetails(pool, tournamentId));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Format options (games per fixture, playoffs, groups, challenge range) can change until the tournament starts.
+// A finalized draw is rebuilt with the new options.
+app.put("/api/tournaments/:tournamentId/settings", async (request, response, next) => {
+  const client = await pool.connect().catch(next);
+  if (!client) return;
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query("SELECT id::text AS id, format, status, settings FROM tournaments WHERE id = $1 FOR UPDATE", [request.params.tournamentId]);
+    const tournament = rows[0];
+    if (!tournament || !["draft", "ready"].includes(tournament.status)) {
+      await client.query("ROLLBACK");
+      response.status(409).json({ error: "Options can only be changed before the tournament starts." });
+      return;
+    }
+    tournament.settings = formats.readSettings(tournament.format, { ...tournament.settings, ...(request.body ?? {}) });
+    await client.query("UPDATE tournaments SET settings = $1 WHERE id = $2", [JSON.stringify(tournament.settings), tournament.id]);
+    if (tournament.status === "ready") {
+      await client.query("DELETE FROM tournament_rounds WHERE tournament_id = $1", [tournament.id]);
+      await client.query("DELETE FROM tournament_teams WHERE tournament_id = $1 AND kind = 'pair'", [tournament.id]);
+      await client.query("UPDATE tournament_teams SET group_no = NULL, position = NULL WHERE tournament_id = $1", [tournament.id]);
+      const { rows: teams } = await client.query(
+        "SELECT id::text AS id, name, players, gender, seed FROM tournament_teams WHERE tournament_id = $1 AND kind = 'entry' ORDER BY seed",
+        [tournament.id]
+      );
+      const problem = await buildDraw(client, tournament, teams);
+      if (problem) {
+        await client.query("ROLLBACK");
+        response.status(409).json({ error: problem });
+        return;
+      }
+    }
+    const details = await getTournamentDetails(client, tournament.id);
+    await client.query("COMMIT");
+    response.json(details);
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    next(error);
+  } finally {
+    client.release();
+  }
+});
+
+// Removes the tournament with its teams, rounds, results, roster and discussion. Organizers and club admins only (checked above).
+app.delete("/api/tournaments/:tournamentId", async (request, response, next) => {
+  try {
+    const { rowCount } = await pool.query("DELETE FROM tournaments WHERE id = $1", [request.params.tournamentId]);
+    if (!rowCount) {
+      response.status(404).json({ error: "Tournament not found." });
+      return;
+    }
+    response.json({ deleted: true });
   } catch (error) {
     next(error);
   }
@@ -485,6 +604,29 @@ app.put("/api/tournaments/:tournamentId/listing", async (request, response) => {
   response.json(await getTournamentDetails(pool, request.params.tournamentId));
 });
 
+// Entries differ by format: team leagues take 4 to 8 players, mixed doubles and skills draws take one person each.
+app.use("/api/tournaments/:tournamentId/teams", async (request, response, next) => {
+  if (!["POST", "PUT"].includes(request.method)) return next();
+  try {
+    const { rows } = await pool.query("SELECT format FROM tournaments WHERE id = $1", [request.params.tournamentId]);
+    const format = rows[0]?.format;
+    request.tournamentFormat = format;
+    request.maxPlayers = format === "team_league" ? 8 : 2;
+    const body = request.body ?? {};
+    if (formats.formatInfo[format]?.individuals && typeof body.name === "string") {
+      body.players = [body.name.trim()];
+    }
+    if (format === "mixed_doubles" && !["M", "F"].includes(body.gender)) {
+      response.status(400).json({ error: "Choose man or woman for each player in a mixed doubles tournament." });
+      return;
+    }
+    if (format !== "mixed_doubles") delete body.gender;
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post("/api/tournaments/:tournamentId/teams", async (request, response, next) => {
   const { tournamentId } = request.params;
   const name = typeof request.body?.name === "string" ? request.body.name.trim() : "";
@@ -497,10 +639,10 @@ app.post("/api/tournaments/:tournamentId/teams", async (request, response, next)
     !name ||
     name.length > 50 ||
     !Array.isArray(rawPlayers) ||
-    rawPlayers.length > 2 ||
+    rawPlayers.length > request.maxPlayers ||
     rawPlayers.some((player) => typeof player !== "string" || !player.trim() || player.trim().length > 50)
   ) {
-    response.status(400).json({ error: "Enter a team name and up to two valid player names." });
+    response.status(400).json({ error: `Enter a team name and up to ${request.maxPlayers} valid player names.` });
     return;
   }
 
@@ -529,7 +671,7 @@ app.post("/api/tournaments/:tournamentId/teams", async (request, response, next)
       return;
     }
     const { rows: countRows } = await client.query(
-      "SELECT COUNT(*)::int AS count FROM tournament_teams WHERE tournament_id = $1",
+      "SELECT COUNT(*)::int AS count FROM tournament_teams WHERE tournament_id = $1 AND kind = 'entry'",
       [tournamentId]
     );
     if (countRows[0].count >= 32) {
@@ -538,7 +680,7 @@ app.post("/api/tournaments/:tournamentId/teams", async (request, response, next)
       return;
     }
     const { rows: existingTeams } = await client.query(
-      "SELECT players FROM tournament_teams WHERE tournament_id = $1",
+      "SELECT players FROM tournament_teams WHERE tournament_id = $1 AND kind = 'entry'",
       [tournamentId]
     );
     const existingPlayers = new Set(
@@ -551,10 +693,10 @@ app.post("/api/tournaments/:tournamentId/teams", async (request, response, next)
       return;
     }
     const { rows } = await client.query(
-      `INSERT INTO tournament_teams (tournament_id, name, players, seed)
-       VALUES ($1, $2, $3, (SELECT COUNT(*) + 1 FROM tournament_teams WHERE tournament_id = $1))
-       RETURNING id::text AS id, name, players, seed`,
-      [tournamentId, name, players]
+      `INSERT INTO tournament_teams (tournament_id, name, players, seed, gender)
+       VALUES ($1, $2, $3, (SELECT COUNT(*) + 1 FROM tournament_teams WHERE tournament_id = $1 AND kind = 'entry'), $4)
+       RETURNING id::text AS id, name, players, seed, gender`,
+      [tournamentId, name, players, request.body.gender ?? null]
     );
     await addToRoster(client, tournamentId, players);
     await client.query("COMMIT");
@@ -596,7 +738,7 @@ async function changeTeam(request, response, next, work) {
       return;
     }
     const { rows: teams } = await client.query(
-      "SELECT id::text AS id, players, seed FROM tournament_teams WHERE tournament_id = $1 ORDER BY seed",
+      "SELECT id::text AS id, players, seed FROM tournament_teams WHERE tournament_id = $1 AND kind = 'entry' ORDER BY seed",
       [tournamentId]
     );
     const team = teams.find((entry) => entry.id === teamId);
@@ -627,10 +769,10 @@ app.put("/api/tournaments/:tournamentId/teams/:teamId", async (request, response
     !name ||
     name.length > 50 ||
     !Array.isArray(rawPlayers) ||
-    rawPlayers.length > 2 ||
+    rawPlayers.length > request.maxPlayers ||
     rawPlayers.some((player) => typeof player !== "string" || !player.trim() || player.trim().length > 50)
   ) {
-    response.status(400).json({ error: "Enter a team name and up to two valid player names." });
+    response.status(400).json({ error: `Enter a team name and up to ${request.maxPlayers} valid player names.` });
     return;
   }
   const players = rawPlayers.map((player) => player.trim());
@@ -647,7 +789,7 @@ app.put("/api/tournaments/:tournamentId/teams/:teamId", async (request, response
       await refuse(409, `${duplicate} is already assigned to a team in this tournament.`);
       return false;
     }
-    await client.query("UPDATE tournament_teams SET name = $1, players = $2 WHERE id = $3", [name, players, team.id]);
+    await client.query("UPDATE tournament_teams SET name = $1, players = $2, gender = COALESCE($4, gender) WHERE id = $3", [name, players, team.id, request.body.gender ?? null]);
     await addToRoster(client, request.params.tournamentId, players);
   });
 });
@@ -666,6 +808,144 @@ app.delete("/api/tournaments/:tournamentId/teams/:teamId", async (request, respo
   });
 });
 
+async function addRound(db, tournamentId, number, label, stage = "league") {
+  const { rows } = await db.query(
+    `INSERT INTO tournament_rounds (tournament_id, round_number, label, status, stage)
+     VALUES ($1, $2, $3, 'waiting', $4) RETURNING id::text AS id`,
+    [tournamentId, number, label, stage]
+  );
+  return rows[0].id;
+}
+
+// Matches of a round: [{a, b, label, fixture}]. In the first round a missing side is a bye; later rounds wait for their turn.
+async function addMatches(db, tournamentId, roundId, matches, first) {
+  for (const [index, match] of matches.entries()) {
+    const a = match.a ?? null;
+    const b = match.b ?? null;
+    const status = !first ? "waiting" : a && b ? "pending" : a || b ? "bye" : "empty";
+    await db.query(
+      `INSERT INTO tournament_matches
+         (tournament_id, round_id, match_number, team_a_id, team_b_id, status, winner_team_id, label, fixture_no)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [tournamentId, roundId, index + 1, a, b, status, status === "bye" ? a ?? b : null, match.label ?? null, match.fixture ?? null]
+    );
+  }
+}
+
+async function addPlayoffRounds(db, tournamentId, firstNumber, size) {
+  const roundCount = Math.log2(size);
+  for (let index = 0; index < roundCount; index++) {
+    const roundId = await addRound(db, tournamentId, firstNumber + index, roundLabel("single_elimination", index + 1, roundCount), "playoff");
+    await addMatches(db, tournamentId, roundId, Array.from({ length: size / 2 ** (index + 1) }, () => ({})), false);
+  }
+}
+
+// A partnership made by the app for a format where partners change. Reused when the same two people meet again.
+async function pairTeam(db, tournamentId, people, cache) {
+  const key = people.map((person) => person.toLowerCase()).sort().join("|");
+  if (cache.has(key)) return cache.get(key);
+  const name = [...people].sort((x, y) => x.localeCompare(y)).join(" & ").slice(0, 50);
+  const { rows } = await db.query(
+    `INSERT INTO tournament_teams (tournament_id, name, players, seed, kind)
+     VALUES ($1, $2, $3, 1000 + $4::int, 'pair') RETURNING id::text AS id`,
+    [tournamentId, name, people, cache.size + 1]
+  );
+  cache.set(key, rows[0].id);
+  return rows[0].id;
+}
+
+// Builds the rounds for the tournament's format. Returns a message when the entries do not suit the format.
+async function buildDraw(db, tournament, teams) {
+  const id = tournament.id;
+  const settings = tournament.settings ?? {};
+  const toMatch = ([a, b], extra = {}) => ({ a: a?.id ?? null, b: b?.id ?? null, ...extra });
+  let leagueRounds = [];
+
+  if (tournament.format === "single_elimination" || tournament.format === "reseeded_knockout") {
+    const bracketSize = 2 ** Math.ceil(Math.log2(teams.length));
+    const roundCount = Math.log2(bracketSize);
+    const roundIds = [];
+    for (let roundNumber = 1; roundNumber <= roundCount; roundNumber++) {
+      roundIds.push(await addRound(db, id, roundNumber, roundLabel(tournament.format, roundNumber, roundCount)));
+    }
+    const teamsBySeed = new Map(teams.map((team) => [team.seed, team.id]));
+    const seeds = seedOrder(bracketSize);
+    const first = [];
+    for (let index = 0; index < bracketSize / 2; index++) {
+      first.push({ a: teamsBySeed.get(seeds[index * 2]), b: teamsBySeed.get(seeds[index * 2 + 1]) });
+    }
+    await addMatches(db, id, roundIds[0], first, true);
+    for (let roundIndex = 1; roundIndex < roundCount; roundIndex++) {
+      await addMatches(db, id, roundIds[roundIndex], Array.from({ length: bracketSize / 2 ** (roundIndex + 1) }, () => ({})), false);
+    }
+    return null;
+  }
+
+  if (tournament.format === "round_robin") {
+    leagueRounds = formats.circleSchedule(teams).map((pairs) => pairs.map((pair) => toMatch(pair)));
+  } else if (tournament.format === "round_robin_groups") {
+    if (teams.length < 4) return "Add at least four teams to make skill groups.";
+    // Strongest first by average DUPR when known, otherwise in seed order.
+    const { rows: ratings } = await db.query("SELECT LOWER(name) AS name, dupr::float AS dupr FROM tournament_players WHERE tournament_id = $1 AND dupr IS NOT NULL", [id]);
+    const duprOf = new Map(ratings.map((row) => [row.name, row.dupr]));
+    const rating = (team) => {
+      const known = team.players.map((player) => duprOf.get(player.toLowerCase())).filter((value) => value !== undefined);
+      return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : -1;
+    };
+    const ranked = [...teams].sort((x, y) => rating(y) - rating(x) || x.seed - y.seed);
+    const groups = formats.skillGroups(ranked, settings.groups ?? 2);
+    const schedules = [];
+    for (const [index, group] of groups.entries()) {
+      await db.query("UPDATE tournament_teams SET group_no = $1 WHERE id = ANY($2::bigint[])", [index + 1, group.map((team) => team.id)]);
+      const letter = String.fromCharCode(65 + index);
+      schedules.push(formats.circleSchedule(group).map((pairs) => pairs.map((pair) => toMatch(pair, { label: `Group ${letter}` }))));
+    }
+    const roundCount = Math.max(...schedules.map((schedule) => schedule.length));
+    leagueRounds = Array.from({ length: roundCount }, (_, index) => schedules.flatMap((schedule) => schedule[index] ?? []));
+  } else if (tournament.format === "mixed_doubles") {
+    const men = teams.filter((team) => team.gender === "M");
+    const women = teams.filter((team) => team.gender === "F");
+    if (men.length !== women.length || men.length < 2) {
+      return `Mixed doubles needs the same number of men and women, at least two of each. You have ${men.length} men and ${women.length} women.`;
+    }
+    const cache = new Map();
+    for (const round of formats.mixedRounds(men, women)) {
+      const matches = [];
+      for (const [left, right] of round) {
+        const a = await pairTeam(db, id, [left[0].name, left[1].name], cache);
+        const b = right ? await pairTeam(db, id, [right[0].name, right[1].name], cache) : null;
+        matches.push({ a, b });
+      }
+      leagueRounds.push(matches);
+    }
+  } else if (tournament.format === "team_league") {
+    if (teams.some((team) => team.players.length < 4 || team.players.length > 8)) {
+      return "Every team in a team league needs 4 to 8 players.";
+    }
+    const games = settings.gamesPerFixture ?? 3;
+    leagueRounds = formats.circleSchedule(teams).map((pairs) => pairs.flatMap(([a, b], fixtureIndex) => {
+      if (!a || !b) return [toMatch([a, b], { fixture: fixtureIndex + 1 })];
+      return Array.from({ length: games }, (_, game) => toMatch([a, b], { fixture: fixtureIndex + 1, label: `Game ${game + 1} of ${games}` }));
+    }));
+  } else if (tournament.format === "ladder") {
+    for (const team of teams) await db.query("UPDATE tournament_teams SET position = seed WHERE id = $1", [team.id]);
+    await addRound(db, id, 1, "Challenges");
+    return null;
+  } else if (tournament.format === "skills_draw") {
+    return null; // Sessions are drawn one at a time, on the night.
+  }
+
+  for (const [index, matches] of leagueRounds.entries()) {
+    const roundId = await addRound(db, id, index + 1, `Round ${index + 1}`);
+    await addMatches(db, id, roundId, matches, index === 0);
+  }
+  const playoffSize = formats.formatInfo[tournament.format].playoffs
+    ? formats.playoffBracketSize(settings.playoffSize ?? 0, teams.length)
+    : 0;
+  if (playoffSize) await addPlayoffRounds(db, id, leagueRounds.length + 1, playoffSize);
+  return null;
+}
+
 app.post("/api/tournaments/:tournamentId/finalize", async (request, response, next) => {
   const { tournamentId } = request.params;
   if (!validId(tournamentId)) {
@@ -678,7 +958,7 @@ app.post("/api/tournaments/:tournamentId/finalize", async (request, response, ne
   try {
     await client.query("BEGIN");
     const { rows: tournamentRows } = await client.query(
-      "SELECT id::text AS id, format, status FROM tournaments WHERE id = $1 FOR UPDATE",
+      "SELECT id::text AS id, format, status, settings FROM tournaments WHERE id = $1 FOR UPDATE",
       [tournamentId]
     );
     const tournament = tournamentRows[0];
@@ -694,8 +974,8 @@ app.post("/api/tournaments/:tournamentId/finalize", async (request, response, ne
     }
 
     const { rows: teams } = await client.query(
-      `SELECT id::text AS id, seed FROM tournament_teams
-       WHERE tournament_id = $1 ORDER BY seed`,
+      `SELECT id::text AS id, name, players, gender, seed FROM tournament_teams
+       WHERE tournament_id = $1 AND kind = 'entry' ORDER BY seed`,
       [tournamentId]
     );
     if (teams.length < 2) {
@@ -704,66 +984,11 @@ app.post("/api/tournaments/:tournamentId/finalize", async (request, response, ne
       return;
     }
 
-    if (tournament.format === "single_elimination") {
-      const bracketSize = 2 ** Math.ceil(Math.log2(teams.length));
-      const roundCount = Math.log2(bracketSize);
-      const roundIds = [];
-      for (let roundNumber = 1; roundNumber <= roundCount; roundNumber++) {
-        const { rows } = await client.query(
-          `INSERT INTO tournament_rounds (tournament_id, round_number, label, status)
-           VALUES ($1, $2, $3, $4) RETURNING id::text AS id`,
-          [tournamentId, roundNumber, roundLabel(tournament.format, roundNumber, roundCount), "waiting"]
-        );
-        roundIds.push(rows[0].id);
-      }
-
-      const teamsBySeed = new Map(teams.map((team) => [team.seed, team.id]));
-      const seeds = seedOrder(bracketSize);
-      for (let index = 0; index < bracketSize / 2; index++) {
-        const teamAId = teamsBySeed.get(seeds[index * 2]) ?? null;
-        const teamBId = teamsBySeed.get(seeds[index * 2 + 1]) ?? null;
-        const status = teamAId && teamBId ? "pending" : teamAId || teamBId ? "bye" : "empty";
-        const winnerTeamId = status === "bye" ? teamAId ?? teamBId : null;
-        await insertTournamentMatch(client, tournamentId, roundIds[0], index + 1, teamAId, teamBId, status, winnerTeamId);
-      }
-      for (let roundIndex = 1; roundIndex < roundCount; roundIndex++) {
-        const matchCount = bracketSize / 2 ** (roundIndex + 1);
-        for (let matchIndex = 0; matchIndex < matchCount; matchIndex++) {
-          await insertTournamentMatch(client, tournamentId, roundIds[roundIndex], matchIndex + 1, null, null, "waiting");
-        }
-      }
-    } else {
-      const rounds = [...teams];
-      if (rounds.length % 2 === 1) rounds.push(null);
-      const roundCount = rounds.length - 1;
-      const rotation = [...rounds];
-      for (let roundIndex = 0; roundIndex < roundCount; roundIndex++) {
-        const { rows } = await client.query(
-          `INSERT INTO tournament_rounds (tournament_id, round_number, label, status)
-           VALUES ($1, $2, $3, $4) RETURNING id::text AS id`,
-          [tournamentId, roundIndex + 1, roundLabel(tournament.format, roundIndex + 1, roundCount), "waiting"]
-        );
-        const roundId = rows[0].id;
-        for (let matchIndex = 0; matchIndex < rotation.length / 2; matchIndex++) {
-          const left = rotation[matchIndex];
-          const right = rotation[rotation.length - 1 - matchIndex];
-          const teamAId = left?.id ?? null;
-          const teamBId = right?.id ?? null;
-          const status = roundIndex > 0
-            ? "waiting"
-            : teamAId && teamBId
-              ? "pending"
-              : teamAId || teamBId
-                ? "bye"
-                : "empty";
-          const winnerTeamId = status === "bye" ? teamAId ?? teamBId : null;
-          await insertTournamentMatch(client, tournamentId, roundId, matchIndex + 1, teamAId, teamBId, status, winnerTeamId);
-        }
-        const fixed = rotation[0];
-        const moving = rotation.slice(1);
-        moving.unshift(moving.pop());
-        rotation.splice(0, rotation.length, fixed, ...moving);
-      }
+    const problem = await buildDraw(client, tournament, teams);
+    if (problem) {
+      await client.query("ROLLBACK");
+      response.status(409).json({ error: problem });
+      return;
     }
 
     await client.query(
@@ -788,10 +1013,11 @@ app.post("/api/tournaments/:tournamentId/start", async (request, response) => {
     `WITH started AS (
        UPDATE tournaments SET status = 'in_progress', started_at = NOW()
        WHERE id = $1 AND status = 'ready' RETURNING id
+     ), opened AS (
+       UPDATE tournament_rounds SET status = 'active'
+       WHERE tournament_id IN (SELECT id FROM started) AND round_number = 1
      )
-     UPDATE tournament_rounds SET status = 'active'
-     WHERE tournament_id IN (SELECT id FROM started) AND round_number = 1
-     RETURNING id`,
+     SELECT id FROM started`,
     [tournamentId]
   );
   if (!rows[0]) {
@@ -839,6 +1065,8 @@ app.post("/api/tournaments/:tournamentId/reopen", async (request, response, next
     }
 
     await client.query("DELETE FROM tournament_rounds WHERE tournament_id = $1", [tournamentId]);
+    await client.query("DELETE FROM tournament_teams WHERE tournament_id = $1 AND kind = 'pair'", [tournamentId]);
+    await client.query("UPDATE tournament_teams SET group_no = NULL, position = NULL WHERE tournament_id = $1", [tournamentId]);
     await client.query(
       "UPDATE tournaments SET status = 'draft', started_at = NULL WHERE id = $1",
       [tournamentId]
@@ -866,7 +1094,7 @@ app.post("/api/tournaments/:tournamentId/rounds/next", async (request, response,
   try {
     await client.query("BEGIN");
     const { rows: tournamentRows } = await client.query(
-      "SELECT id::text AS id, format, status FROM tournaments WHERE id = $1 FOR UPDATE",
+      "SELECT id::text AS id, format, status, settings FROM tournaments WHERE id = $1 FOR UPDATE",
       [tournamentId]
     );
     const tournament = tournamentRows[0];
@@ -881,7 +1109,7 @@ app.post("/api/tournaments/:tournamentId/rounds/next", async (request, response,
       return;
     }
     const { rows: currentRows } = await client.query(
-      `SELECT current_round.id::text AS id, current_round.round_number AS number
+      `SELECT current_round.id::text AS id, current_round.round_number AS number, current_round.stage
        FROM tournament_rounds current_round
        WHERE current_round.tournament_id = $1
          AND current_round.status IN ('active', 'completed')
@@ -918,7 +1146,7 @@ app.post("/api/tournaments/:tournamentId/rounds/next", async (request, response,
     );
 
     const { rows: nextRows } = await client.query(
-      `SELECT id::text AS id, round_number AS number
+      `SELECT id::text AS id, round_number AS number, stage
        FROM tournament_rounds
        WHERE tournament_id = $1 AND round_number = $2`,
       [tournamentId, currentRound.number + 1]
@@ -930,7 +1158,42 @@ app.post("/api/tournaments/:tournamentId/rounds/next", async (request, response,
         [tournamentId]
       );
     } else {
-      if (tournament.format === "single_elimination") {
+      if (nextRound.stage === "playoff" && currentRound.stage === "league") {
+        // The league is over: the best teams meet in the playoffs, 1st against the lowest seed and so on.
+        const details = await getTournamentDetails(client, tournamentId);
+        const ranking = formats.teamStandings(details.teams, details.rounds, tournament.format === "team_league" ? "team_league" : "round_robin", tournament.settings);
+        const { rows: slots } = await client.query(
+          "SELECT id::text AS id, match_number AS number FROM tournament_matches WHERE round_id = $1 ORDER BY match_number",
+          [nextRound.id]
+        );
+        const seeds = seedOrder(slots.length * 2);
+        for (const slot of slots) {
+          const teamAId = ranking[seeds[(slot.number - 1) * 2] - 1]?.teamId ?? null;
+          const teamBId = ranking[seeds[(slot.number - 1) * 2 + 1] - 1]?.teamId ?? null;
+          await client.query(
+            "UPDATE tournament_matches SET team_a_id = $1, team_b_id = $2, status = 'pending' WHERE id = $3",
+            [teamAId, teamBId, slot.id]
+          );
+        }
+      } else if (tournament.format === "reseeded_knockout") {
+        // Draw the next round again: winners ranked by points difference, best against worst.
+        const details = await getTournamentDetails(client, tournamentId);
+        const previous = details.rounds.find((round) => round.id === currentRound.id);
+        const survivors = previous.matches.map((match) => match.winnerTeamId).filter(Boolean);
+        const pairs = formats.reseedPairs(details.teams, details.rounds, survivors);
+        const { rows: slots } = await client.query(
+          "SELECT id::text AS id, match_number AS number FROM tournament_matches WHERE round_id = $1 ORDER BY match_number",
+          [nextRound.id]
+        );
+        for (const slot of slots) {
+          const pair = pairs[slot.number - 1];
+          const status = pair ? "pending" : "empty";
+          await client.query(
+            "UPDATE tournament_matches SET team_a_id = $1, team_b_id = $2, status = $3, label = $4 WHERE id = $5",
+            [pair?.a ?? null, pair?.b ?? null, status, pair ? `Rank ${pair.rankA} v Rank ${pair.rankB}` : null, slot.id]
+          );
+        }
+      } else if (tournament.format === "single_elimination" || nextRound.stage === "playoff") {
         const { rows: previousMatches } = await client.query(
           `SELECT match_number AS number, winner_team_id::text AS winner
            FROM tournament_matches WHERE round_id = $1 ORDER BY match_number`,
@@ -1046,7 +1309,7 @@ app.post("/api/tournaments/:tournamentId/matches/:matchId/winner", async (reques
   try {
     await client.query("BEGIN");
     const { rows: tournamentRows } = await client.query(
-      "SELECT status FROM tournaments WHERE id = $1 FOR UPDATE",
+      "SELECT status, format FROM tournaments WHERE id = $1 FOR UPDATE",
       [tournamentId]
     );
     if (!tournamentRows[0]) {
@@ -1093,6 +1356,13 @@ app.post("/api/tournaments/:tournamentId/matches/:matchId/winner", async (reques
        WHERE id = $2`,
       [winnerTeamId, matchId, request.body?.forfeit === true]
     );
+    if (tournamentRows[0].format === "ladder") {
+      await moveOnLadder(client, tournamentId, match.teamAId, match.teamBId, String(winnerTeamId) === match.teamAId);
+      const tournamentDetails = await getTournamentDetails(client, tournamentId);
+      await client.query("COMMIT");
+      response.json(tournamentDetails);
+      return;
+    }
     const { rows: unresolvedRows } = await client.query(
       `SELECT COUNT(*)::int AS count FROM tournament_matches
        WHERE round_id = $1 AND status IN ('pending', 'waiting')`,
@@ -1108,7 +1378,7 @@ app.post("/api/tournaments/:tournamentId/matches/:matchId/winner", async (reques
          WHERE tournament_id = $1 AND round_number > $2`,
         [tournamentId, match.roundNumber]
       );
-      if (laterRows[0].count === 0) {
+      if (laterRows[0].count === 0 && !formats.formatInfo[tournamentRows[0].format].openEnded) {
         await client.query(
           "UPDATE tournaments SET status = 'completed', completed_at = NOW() WHERE id = $1",
           [tournamentId]
@@ -1126,6 +1396,28 @@ app.post("/api/tournaments/:tournamentId/matches/:matchId/winner", async (reques
     client.release();
   }
 });
+
+// Ladder: a challenger who wins takes the challenged player's rung and everyone in between drops one.
+// A challenger who loses drops one rung.
+async function moveOnLadder(db, tournamentId, challengerId, challengedId, challengerWon) {
+  const { rows } = await db.query(
+    "SELECT id::text AS id FROM tournament_teams WHERE tournament_id = $1 AND position IS NOT NULL ORDER BY position",
+    [tournamentId]
+  );
+  const order = rows.map((row) => row.id);
+  const from = order.indexOf(challengerId);
+  const to = order.indexOf(challengedId);
+  if (from < 0 || to < 0) return;
+  if (challengerWon && to < from) {
+    order.splice(from, 1);
+    order.splice(to, 0, challengerId);
+  } else if (!challengerWon && from < order.length - 1) {
+    [order[from], order[from + 1]] = [order[from + 1], order[from]];
+  }
+  for (const [index, id] of order.entries()) {
+    await db.query("UPDATE tournament_teams SET position = $1 WHERE id = $2", [index + 1, id]);
+  }
+}
 
 // Lets an organizer correct a finished match until the tournament is completed.
 // In a knockout, later rounds that have not been played are cleared and filled again from the new winners.
@@ -1154,7 +1446,7 @@ app.post("/api/tournaments/:tournamentId/matches/:matchId/reopen", async (reques
       return;
     }
     const { rows: matchRows } = await client.query(
-      `SELECT m.status, m.forfeit, r.id AS "roundId", r.round_number AS "roundNumber"
+      `SELECT m.status, m.forfeit, r.id AS "roundId", r.round_number AS "roundNumber", r.stage
        FROM tournament_matches m JOIN tournament_rounds r ON r.id = m.round_id
        WHERE m.id = $1 AND m.tournament_id = $2 FOR UPDATE OF m, r`,
       [matchId, tournamentId]
@@ -1170,7 +1462,34 @@ app.post("/api/tournaments/:tournamentId/matches/:matchId/reopen", async (reques
       response.status(409).json({ error: "This match has no result to edit." });
       return;
     }
-    if (tournament.format === "single_elimination") {
+    if (tournament.format === "ladder") {
+      await client.query("ROLLBACK");
+      response.status(409).json({ error: "Ladder results move players up and down, so they cannot be edited. Record a new challenge instead." });
+      return;
+    }
+    if (match.stage === "league") {
+      const { rows: started } = await client.query(
+        "SELECT 1 FROM tournament_rounds WHERE tournament_id = $1 AND stage = 'playoff' AND status <> 'waiting' LIMIT 1",
+        [tournamentId]
+      );
+      if (started.length) {
+        await client.query("ROLLBACK");
+        response.status(409).json({ error: "The playoffs have started, so league results are locked." });
+        return;
+      }
+    }
+    if (tournament.format === "skills_draw") {
+      const { rows: later } = await client.query(
+        "SELECT 1 FROM tournament_rounds WHERE tournament_id = $1 AND round_number > $2 LIMIT 1",
+        [tournamentId, match.roundNumber]
+      );
+      if (later.length) {
+        await client.query("ROLLBACK");
+        response.status(409).json({ error: "Only the latest session can be edited." });
+        return;
+      }
+    }
+    if (["single_elimination", "reseeded_knockout"].includes(tournament.format) || match.stage === "playoff") {
       // Winners may already have moved up. That is fine until a later match has a result or points.
       const { rows: played } = await client.query(
         `SELECT 1 FROM tournament_matches m JOIN tournament_rounds r ON r.id = m.round_id
@@ -1209,6 +1528,153 @@ app.post("/api/tournaments/:tournamentId/matches/:matchId/reopen", async (reques
   } finally {
     client.release();
   }
+});
+
+// Runs work on a locked, in-progress tournament of the given format and answers with the updated tournament.
+async function withOpenEndedTournament(request, response, next, format, work) {
+  const { tournamentId } = request.params;
+  const client = await pool.connect().catch(next);
+  if (!client) return;
+  const refuse = async (status, error) => {
+    await client.query("ROLLBACK");
+    response.status(status).json({ error });
+    return false;
+  };
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query("SELECT format, status, settings FROM tournaments WHERE id = $1 FOR UPDATE", [tournamentId]);
+    const tournament = rows[0];
+    if (!tournament || (format && tournament.format !== format)) {
+      await refuse(409, `This only works in a ${formats.formatInfo[format]?.label.toLowerCase() ?? "league"} tournament.`);
+      return;
+    }
+    if (tournament.status !== "in_progress") {
+      await refuse(409, "Start the tournament first. It cannot change once completed.");
+      return;
+    }
+    const extra = await work({ client, tournament, refuse });
+    if (extra === false) return;
+    const details = await getTournamentDetails(client, tournamentId);
+    await client.query("COMMIT");
+    response.json({ ...details, ...(extra ?? {}) });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    next(error);
+  } finally {
+    client.release();
+  }
+}
+
+// Ladder: challenge someone up to the allowed number of rungs above you.
+app.post("/api/tournaments/:tournamentId/ladder/challenges", (request, response, next) => {
+  const { challengerId, challengedId } = request.body ?? {};
+  if (!validId(String(challengerId ?? "")) || !validId(String(challengedId ?? "")) || String(challengerId) === String(challengedId)) {
+    response.status(400).json({ error: "Choose the challenger and the player they are challenging." });
+    return;
+  }
+  withOpenEndedTournament(request, response, next, "ladder", async ({ client, tournament, refuse }) => {
+    const { tournamentId } = request.params;
+    const { rows: ladder } = await client.query(
+      "SELECT id::text AS id, position FROM tournament_teams WHERE tournament_id = $1 AND position IS NOT NULL ORDER BY position",
+      [tournamentId]
+    );
+    const challenger = ladder.find((entry) => entry.id === String(challengerId));
+    const challenged = ladder.find((entry) => entry.id === String(challengedId));
+    if (!challenger || !challenged) return refuse(404, "That player is not on the ladder.");
+    const range = tournament.settings.challengeRange ?? 3;
+    const gap = challenger.position - challenged.position;
+    if (gap < 1 || gap > range) {
+      return refuse(409, `You can only challenge a player 1 to ${range} places above you.`);
+    }
+    const { rows: busy } = await client.query(
+      `SELECT 1 FROM tournament_matches WHERE tournament_id = $1 AND status = 'pending'
+         AND (team_a_id IN ($2, $3) OR team_b_id IN ($2, $3)) LIMIT 1`,
+      [tournamentId, challenger.id, challenged.id]
+    );
+    if (busy.length) return refuse(409, "One of them already has a challenge waiting to be played.");
+    const { rows: rounds } = await client.query(
+      "SELECT id::text AS id FROM tournament_rounds WHERE tournament_id = $1 ORDER BY round_number LIMIT 1", [tournamentId]
+    );
+    const { rows: next } = await client.query(
+      "SELECT COALESCE(MAX(match_number), 0) + 1 AS number FROM tournament_matches WHERE round_id = $1", [rounds[0].id]
+    );
+    await client.query(
+      `INSERT INTO tournament_matches (tournament_id, round_id, match_number, team_a_id, team_b_id, status, label)
+       VALUES ($1, $2, $3, $4, $5, 'pending', $6)`,
+      [tournamentId, rounds[0].id, next[0].number, challenger.id, challenged.id, `Challenge: #${challenger.position} vs #${challenged.position}`]
+    );
+  });
+});
+
+// Withdraw a challenge that has not been played.
+app.delete("/api/tournaments/:tournamentId/ladder/challenges/:matchId", (request, response, next) => {
+  if (!validId(request.params.matchId)) {
+    response.status(400).json({ error: "Challenge ID is invalid." });
+    return;
+  }
+  withOpenEndedTournament(request, response, next, "ladder", async ({ client, refuse }) => {
+    const { rowCount } = await client.query(
+      "DELETE FROM tournament_matches WHERE id = $1 AND tournament_id = $2 AND status = 'pending' AND score_a = 0 AND score_b = 0",
+      [request.params.matchId, request.params.tournamentId]
+    );
+    if (!rowCount) return refuse(409, "Only a challenge that has not started can be withdrawn.");
+  });
+});
+
+// Skills draw: group tonight's players by rating and make the games for the session.
+app.post("/api/tournaments/:tournamentId/sessions", (request, response, next) => {
+  const requested = request.body?.attendees;
+  if (requested !== undefined && (!Array.isArray(requested) || requested.some((id) => !validId(String(id))))) {
+    response.status(400).json({ error: "Attendees are invalid." });
+    return;
+  }
+  withOpenEndedTournament(request, response, next, "skills_draw", async ({ client, refuse }) => {
+    const { tournamentId } = request.params;
+    const { rows: open } = await client.query(
+      `SELECT 1 FROM tournament_matches WHERE tournament_id = $1 AND status = 'pending' LIMIT 1`, [tournamentId]
+    );
+    if (open.length) return refuse(409, "Finish every game of the current session first.");
+    const { rows: entries } = await client.query(
+      `SELECT t.id::text AS id, t.name, t.players, t.seed, p.dupr::float AS rating
+       FROM tournament_teams t LEFT JOIN tournament_players p ON p.tournament_id = t.tournament_id AND LOWER(p.name) = LOWER(t.name)
+       WHERE t.tournament_id = $1 AND t.kind = 'entry' ORDER BY t.seed`,
+      [tournamentId]
+    );
+    const chosen = requested ? entries.filter((entry) => requested.map(String).includes(entry.id)) : entries;
+    if (chosen.length < 2) return refuse(409, "At least two players are needed for a session.");
+
+    const cache = new Map();
+    const { rows: pairs } = await client.query("SELECT id::text AS id, players FROM tournament_teams WHERE tournament_id = $1 AND kind = 'pair'", [tournamentId]);
+    for (const pair of pairs) cache.set(pair.players.map((player) => player.toLowerCase()).sort().join("|"), pair.id);
+
+    const { rows: numbers } = await client.query("SELECT COALESCE(MAX(round_number), 0) + 1 AS number FROM tournament_rounds WHERE tournament_id = $1", [tournamentId]);
+    const brackets = formats.skillBrackets(chosen);
+    const matches = [];
+    const sittingOut = [];
+    for (const [bracketIndex, bracket] of brackets.entries()) {
+      if (bracket.length === 1) sittingOut.push(bracket[0].name);
+      for (const [gameIndex, game] of formats.bracketGames(bracket).entries()) {
+        const sides = [];
+        for (const side of game) {
+          sides.push(side.length === 1 ? side[0].id : await pairTeam(client, tournamentId, side.map((entry) => entry.name), cache));
+        }
+        matches.push({ a: sides[0], b: sides[1], label: `Bracket ${bracketIndex + 1} · Game ${gameIndex + 1}` });
+      }
+    }
+    if (!matches.length) return refuse(409, "Not enough players to make a game.");
+    const roundId = await addRound(client, tournamentId, numbers[0].number, `Session ${numbers[0].number}`);
+    await addMatches(client, tournamentId, roundId, matches, true);
+    await client.query("UPDATE tournament_rounds SET status = 'active' WHERE id = $1", [roundId]);
+    return { sittingOut };
+  });
+});
+
+// Ends a ladder season or a skills draw series.
+app.post("/api/tournaments/:tournamentId/complete", (request, response, next) => {
+  withOpenEndedTournament(request, response, next, null, async ({ client, tournament, refuse }) => {
+    if (!formats.formatInfo[tournament.format].openEnded) return refuse(409, "This format ends by itself when its last round is played.");
+    await client.query("UPDATE tournaments SET status = 'completed', completed_at = NOW() WHERE id = $1", [request.params.tournamentId]);
+  });
 });
 
 app.get("/api/match", async (request, response, next) => {

@@ -25,7 +25,7 @@ function rankTeamValue(tournament) {
     }
   }
   const final = tournament.rounds.at(-1)?.matches[0];
-  if (tournament.format === "single_elimination" && tournament.status === "completed" && final?.winnerTeamId) {
+  if (["single_elimination", "reseeded_knockout"].includes(tournament.format) && tournament.status === "completed" && final?.winnerTeamId) {
     rows.get(final.winnerTeamId).champion = true;
   }
   for (const row of rows.values()) row.score = row.wins * 10 + row.margin + (row.champion ? 5 : 0);

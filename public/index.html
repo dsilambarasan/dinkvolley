@@ -58,6 +58,23 @@
     .suspended-tag { padding: 2px 8px; border-radius: 20px; background: #fbe6df; color: #a24726; font-size: 12px; font-weight: 800; }
     .site-footer { display: flex; justify-content: center; gap: 8px; margin-top: 28px; padding: 14px 0 4px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
     .site-footer a { color: var(--green); font-weight: 800; }
+    .board-form { display: grid; gap: 8px; }
+    .board-form button { justify-self: start; }
+    .board-form textarea, .board-reply-form textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: white; font: inherit; font-size: 15px; resize: vertical; }
+    .board-list { display: grid; gap: 12px; }
+    .board-post { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+    .board-reply { padding: 10px; border-radius: 10px; background: #f8f8f2; }
+    .board-replies { display: grid; gap: 8px; margin-left: 14px; padding-left: 10px; border-left: 3px solid var(--line); }
+    .board-head { display: flex; align-items: center; gap: 10px; }
+    .board-who { display: grid; }
+    .board-who span { color: var(--muted); font-size: 13px; }
+    .board-post .board-body { margin: 0; color: var(--ink); font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .board-actions { display: flex; gap: 8px; }
+    .board-actions button { min-height: 34px; }
+    .board-reply-form { display: grid; gap: 8px; }
+    .board-reply-form button { justify-self: start; }
+    .discussion-panel { margin-top: 16px; }
+    .discussion-panel > :not(summary) { margin-bottom: 12px; }
     .avatar { overflow: hidden; }
     .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .avatar.big { width: 84px; height: 84px; font-size: 28px; flex: none; }
@@ -179,6 +196,22 @@
     .standings-area h4 { margin: 0 0 8px; font-size: 13px; }
     .standings { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 6px; }
     .standing-row { display: flex; justify-content: space-between; gap: 8px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 7px; font-size: 13px; }
+    .edit-teams-button.danger { color: #9b2c2c; border-color: #e3b5b5; }
+    .format-help { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--muted); }
+    .tournament-create-form label[hidden] { display: none; }
+    .league-panel { display: grid; gap: 12px; }
+    .league-table h5 { margin: 0 0 6px; }
+    .league-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .league-table th, .league-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+    .league-table th:not(:nth-child(2)), .league-table td:not(:nth-child(2)) { text-align: right; }
+    .league-rank { color: var(--muted); width: 2.5em; }
+    .ladder-challenge { flex-wrap: wrap; align-items: center; }
+    .attendee-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin: 8px 0; }
+    .attendee { font-size: 13px; }
+    .lineup-editor { margin: 6px 0; font-size: 13px; }
+    .lineup-editor summary { cursor: pointer; color: var(--green, #235c3c); font-weight: 700; }
+    .lineup-side { border: 1px solid var(--line); border-radius: 7px; margin: 6px 0; padding: 6px 8px; }
+    .match-label { font-size: 12px; color: var(--muted); }
     .standing-row span { color: var(--muted); white-space: nowrap; }
     .player-list { display: grid; gap: 2px; }
     .player { display: flex; align-items: center; gap: 10px; padding: 9px 2px; }
@@ -424,6 +457,7 @@
           <button class="active" data-section="home"><span class="nav-icon">⌂</span><span class="nav-text">Home</span></button>
           <button data-section="tournaments"><span class="nav-icon">◷</span><span class="nav-text">Tournaments</span></button>
           <button data-section="ladder"><span class="nav-icon">♛</span><span class="nav-text"><span class="name-long">King of the Court</span><span class="name-short">King</span></span></button>
+          <button data-section="board"><span class="nav-icon">✎</span><span class="nav-text">Board</span></button>
           <button data-section="members" hidden><span class="nav-icon">♧</span><span class="nav-text">Members</span></button>
           <button data-section="super" hidden><span class="nav-icon">★</span><span class="nav-text"><span class="name-long">Super admin</span><span class="name-short">Super</span></span></button>
           <button data-section="paddles"><span class="nav-icon">◒</span><span class="nav-text"><span class="name-long">Paddle shop</span><span class="name-short">Shop</span></span></button>
@@ -514,9 +548,21 @@
             <div id="savedList"></div>
           </section>
 
+          <section class="card home-join" id="board" hidden>
+            <h2>Club board</h2>
+            <p>Talk with the members of your club: find a 4th player, share news, ask questions. Only people in this club can see it.</p>
+            <form class="board-form" id="boardForm">
+              <textarea id="boardText" rows="3" maxlength="1000" placeholder="Write a message…" aria-label="Write a message" required></textarea>
+              <button class="account-button primary" type="submit">Post</button>
+            </form>
+            <div id="boardList" class="board-list"></div>
+            <button class="account-button" id="boardMore" type="button" hidden>Show older posts</button>
+          </section>
+
           <section class="card home-join" id="ladder" hidden>
             <h2>King of the Court</h2>
             <p>Vote to play. Winners move up a court, losers move down.</p>
+            <button class="account-button" id="kingToBoard" type="button">✎ Discuss on the club board</button>
             <label class="king-club">Club <select id="kingClub"></select></label>
             <div id="kingBody" class="king-body">
             <form class="ladder-form" id="pollForm" hidden>
@@ -587,7 +633,7 @@
           <section class="card tournament-card" id="tournaments" hidden>
             <div class="section-title">
               <div><h2>Tournament center</h2><p class="tournament-subtitle">Create a draw, add teams, and follow every round.</p></div>
-              <span class="tournament-badge">BRACKETS &amp; ROUND ROBIN</span>
+              <span class="tournament-badge">LEAGUES &amp; BRACKETS</span>
             </div>
             <details class="create-panel" id="createPanel">
             <summary>+ Create a tournament</summary>
@@ -597,8 +643,32 @@
               </label>
               <label>Format
                 <select id="tournamentFormat">
-                  <option value="single_elimination">Single elimination</option>
-                  <option value="round_robin">Round robin</option>
+                  <optgroup label="Knockout">
+                    <option value="single_elimination">Single elimination</option>
+                    <option value="reseeded_knockout">Re-seeded knockout (points difference)</option>
+                  </optgroup>
+                  <optgroup label="Round robin">
+                    <option value="round_robin">Round robin</option>
+                    <option value="round_robin_groups">Skill-grouped round robin</option>
+                    <option value="mixed_doubles">Mixed doubles round robin</option>
+                  </optgroup>
+                  <optgroup label="Leagues">
+                    <option value="team_league">Team league</option>
+                    <option value="ladder">Ladder league</option>
+                    <option value="skills_draw">Skills draw</option>
+                  </optgroup>
+                </select>
+              </label>
+              <p class="format-help" id="formatHelp"></p>
+              <label data-setting="groups">Skill groups<input id="setGroups" type="number" min="2" max="8" value="2"></label>
+              <label data-setting="gamesPerFixture">Games per fixture<input id="setGamesPerFixture" type="number" min="1" max="5" value="3"></label>
+              <label data-setting="challengeRange">Challenge range (places above)<input id="setChallengeRange" type="number" min="1" max="5" value="3"></label>
+              <label data-setting="playoffSize">Playoffs
+                <select id="setPlayoffSize">
+                  <option value="0">No playoffs</option>
+                  <option value="2">Top 2 (final)</option>
+                  <option value="4">Top 4 (semi-finals)</option>
+                  <option value="8">Top 8 (quarter-finals)</option>
                 </select>
               </label>
               <label>Type
@@ -641,12 +711,15 @@
                 <label>End date<input id="endDate" type="date" min="2000-01-01" max="2099-12-31"></label>
                 <button type="submit">Save details</button>
               </form>
+              <form class="team-entry-form settings-form" id="settingsForm" hidden></form>
               <form class="team-entry-form" id="teamForm">
-                <label>Team name<input id="teamName" maxlength="50" placeholder="e.g. Kitchen Dinks" required></label>
+                <label><span id="teamNameLabel">Team name</span><input id="teamName" maxlength="50" placeholder="e.g. Kitchen Dinks" required></label>
+                <label id="teamGenderLabel" hidden>Man or woman<select id="teamGender"><option value="M">Man</option><option value="F">Woman</option></select></label>
                 <div class="team-player-fields">
                   <label>Player 1 <span>(type to search)</span><input id="teamPlayer1" list="teamCandidates" maxlength="50" autocomplete="off" placeholder="Search or type a name"></label>
                   <label>Player 2 <span>(optional)</span><input id="teamPlayer2" list="teamCandidates" maxlength="50" autocomplete="off" placeholder="Search or type a name"></label>
                   <datalist id="teamCandidates"></datalist>
+                  <label id="teamExtraLabel" hidden>More players <span>(team league: up to 6 more, separated by commas)</span><input id="teamExtra" maxlength="300" autocomplete="off"></label>
                 </div>
                 <div class="team-form-actions"><button type="submit" id="teamSubmit">+ Add team</button><button class="edit-teams-button" id="cancelTeamEdit" type="button" hidden>Cancel</button></div>
               </form>
@@ -681,12 +754,14 @@
                 <button class="start-tournament-button" id="finalizeDraw" type="button">Finalize draw</button>
                 <button class="start-tournament-button" id="startTournament" type="button" hidden>Start tournament</button>
                 <button class="edit-teams-button" id="editTournamentTeams" type="button" hidden>Add or remove teams</button>
+                <button class="edit-teams-button danger" id="deleteTournament" type="button" hidden>Delete tournament</button>
                 <span id="startTournamentHint">Add at least 2 teams to generate the rounds.</span>
                 <span id="editTeamsHint" hidden>No results yet. Adding or removing teams rebuilds the bracket.</span>
               </div>
               <div class="bracket-area" id="bracketArea" hidden>
                 <div class="bracket-heading"><h3>Tournament structure</h3><span id="bracketSummary"></span></div>
                 <div class="round-graph" id="roundGraph"></div>
+                <section class="standings-area league-panel" id="leaguePanel" hidden></section>
                 <section class="standings-area" id="standingsArea" hidden>
                   <h4>Round-robin standings</h4>
                   <div class="standings" id="tournamentStandings"></div>
@@ -702,6 +777,16 @@
                   <strong class="champion-banner" id="championBanner" hidden></strong>
                 </div>
               </div>
+              <details class="players-panel discussion-panel" id="discussionPanel">
+                <summary><h4>Discussion</h4></summary>
+                <p class="value-note">For members of this club to talk about this tournament: schedule, courts, questions. Organizers can remove messages.</p>
+                <form class="board-form" id="discussionForm">
+                  <textarea id="discussionText" rows="3" maxlength="1000" placeholder="Write a message…" aria-label="Write a message about this tournament" required></textarea>
+                  <button class="account-button primary" type="submit">Post</button>
+                </form>
+                <div id="discussionList" class="board-list"></div>
+                <button class="account-button" id="discussionMore" type="button" hidden>Show older messages</button>
+              </details>
             </div>
           </section>
 
@@ -782,7 +867,9 @@
   <script src="/home.js"></script>
   <script src="/match.js"></script>
   <script src="/value.js"></script>
+  <script src="/leagues.js"></script>
   <script src="/ladder.js"></script>
+  <script src="/board.js"></script>
   <script src="/super.js"></script>
   <script>
     (() => {
@@ -843,11 +930,25 @@
         });
       }
 
+      // Entries differ by format: people for mixed doubles and skills draws, 4 to 8 players for team leagues.
+      function configureTeamForm(tournament) {
+        const single = ["mixed_doubles", "skills_draw"].includes(tournament.format);
+        const ladderLike = tournament.format === "ladder";
+        $("teamNameLabel").textContent = single ? "Player name" : ladderLike ? "Name (player or pair)" : "Team name";
+        $("teamName").placeholder = single ? "e.g. Sam Rivera" : "e.g. Kitchen Dinks";
+        $("teamPlayer1").closest("label").hidden = single;
+        $("teamPlayer2").closest("label").hidden = single;
+        $("teamGenderLabel").hidden = tournament.format !== "mixed_doubles";
+        $("teamExtraLabel").hidden = tournament.format !== "team_league";
+      }
+
       function setTeamEdit(team) {
         editingTeamId = team?.id ?? null;
         $("teamName").value = team?.name ?? "";
         $("teamPlayer1").value = team?.players[0] ?? "";
         $("teamPlayer2").value = team?.players[1] ?? "";
+        $("teamExtra").value = team?.players.slice(2).join(", ") ?? "";
+        $("teamGender").value = team?.gender ?? "M";
         $("teamSubmit").textContent = team ? "Save team" : "+ Add team";
         $("cancelTeamEdit").hidden = !team;
         $("teamForm").hidden = !canManage || (!team && state.tournament.status !== "draft");
@@ -860,6 +961,8 @@
           $("rosterFilter").value = "all";
           $("rosterSearch").value = "";
           $("playersPanel").open = false;
+          $("discussionPanel").open = false;
+          discussion.clear();
         }
         state.tournament = tournament;
         canManage = me.role === "admin" || tournament.organizers.some((organizer) => organizer.id === me.userId);
@@ -876,8 +979,10 @@
         $("tournamentEmpty").hidden = true;
         $("selectedTournamentName").textContent = tournament.name;
         $("tournamentSummary").textContent =
-          `${tournament.teams.length} teams · ${tournament.playerCount} players · ${tournament.format === "single_elimination" ? "Single elimination" : "Round robin"}${tournament.category ? ` · ${categoryLabels[tournament.category]}` : ""}${tournament.startDate ? ` · ${formatDates(tournament.startDate, tournament.endDate)}` : ""}`;
+          `${tournament.teams.length} teams · ${tournament.playerCount} players · ${formatLabels[tournament.format] ?? tournament.format}${tournament.category ? ` · ${categoryLabels[tournament.category]}` : ""}${tournament.startDate ? ` · ${formatDates(tournament.startDate, tournament.endDate)}` : ""}`;
         $("tournamentStatus").textContent = tournament.status.replace("_", " ");
+        $("tournamentSummary").title = describeSettings(tournament);
+        configureTeamForm(tournament);
         $("tournamentStatus").className = `status-pill ${tournament.status}`;
         if (switched || (editingTeamId && !tournament.teams.some((team) => team.id === editingTeamId))) setTeamEdit(null);
         $("teamForm").hidden = !canManage || (!editingTeamId && tournament.status !== "draft");
@@ -901,6 +1006,14 @@
         loadCandidates(tournament).catch(handleDatabaseError);
         renderOrganizers(tournament);
         $("viewOnly").hidden = canManage;
+        $("deleteTournament").hidden = !canManage;
+        renderSettingsForm($("settingsForm"), tournament, canManage, async (settings) => {
+          try {
+            renderTournament(await requestApi(`/api/tournaments/${tournament.id}/settings`, { method: "PUT", body: JSON.stringify(settings) }));
+            await refreshTournaments(tournament.id);
+            notify("Options saved.");
+          } catch (error) { handleDatabaseError(error); }
+        });
         for (const id of ["datesForm", "listingForm"]) $(id).hidden = !canManage;
         if (!canManage) {
           for (const id of ["finalizeDraw", "startTournament", "startTournamentHint", "editTournamentTeams", "editTeamsHint"]) $(id).hidden = true;
@@ -961,7 +1074,7 @@
             card.className = "tournament-match";
             const matchLabel = document.createElement("div");
             matchLabel.className = "match-number";
-            matchLabel.textContent = `Match ${match.number}`;
+            matchLabel.textContent = match.label ? `${match.label}` : `Match ${match.number}`;
             card.append(matchLabel);
 
             for (const team of [match.teamA, match.teamB]) {
@@ -970,9 +1083,21 @@
               const teamName = document.createElement("strong");
               teamName.textContent = team?.name ?? (match.status === "waiting" ? "TBD" : "BYE");
               const players = document.createElement("small");
-              players.textContent = team?.players.join(" / ") ?? "";
+              players.textContent = (team?.lineup ?? (tournament.format === "team_league" ? [] : team?.players))?.join(" / ") ?? "";
               teamRow.append(teamName, players);
               card.append(teamRow);
+            }
+
+            if (canManage && tournament.format === "team_league" && match.teamA && match.teamB &&
+                ["pending", "waiting"].includes(match.status) && ["ready", "in_progress"].includes(tournament.status)) {
+              card.append(lineupEditor(tournament, match, async (playersA, playersB) => {
+                try {
+                  renderTournament(await requestApi(`/api/tournaments/${tournament.id}/matches/${match.id}/players`, {
+                    method: "PUT", body: JSON.stringify({ playersA, playersB })
+                  }));
+                  notify("Players saved.");
+                } catch (error) { handleDatabaseError(error); }
+              }));
             }
 
             if (match.teamA && match.teamB && match.status !== "waiting" && tournament.status !== "ready") {
@@ -1029,7 +1154,9 @@
         const hasWaitingRound = tournament.rounds.some((round) => round.status === "waiting");
         $("advanceRound").hidden = !canManage || tournament.status !== "in_progress" || !hasCompletedRound || !hasWaitingRound;
         const finalRound = tournament.rounds.at(-1);
-        const champion = tournament.format === "single_elimination"
+        const hasPlayoffs = tournament.rounds.some((round) => round.stage === "playoff");
+        const knockout = ["single_elimination", "reseeded_knockout"].includes(tournament.format);
+        const champion = knockout || hasPlayoffs
           ? finalRound?.matches.find((match) => match.winnerName)?.winnerName
           : null;
         const standings = new Map(tournament.teams.map((team) => [team.id, { team, played: 0, wins: 0 }]));
@@ -1057,18 +1184,35 @@
           standingsList.append(row);
         });
         $("standingsArea").hidden = tournament.format !== "round_robin";
+        renderLeaguePanel($("leaguePanel"), tournament, {
+          canManage,
+          post: (url, body) => post(url, body),
+          refresh: () => refreshTournaments(tournament.id),
+          notify,
+          onError: handleDatabaseError
+        });
         const topWins = sortedStandings[0]?.wins ?? 0;
         const leaders = sortedStandings.filter((standing) => standing.wins === topWins);
-        $("championBanner").hidden = tournament.status !== "completed" ||
-          (tournament.format === "single_elimination" ? !champion : leaders.length === 0);
-        if (champion) {
+        const noBanner = ["ladder", "skills_draw", "mixed_doubles", "round_robin_groups", "team_league"].includes(tournament.format) && !champion;
+        $("championBanner").hidden = tournament.status !== "completed" || noBanner ||
+          (knockout ? !champion : leaders.length === 0 && !champion);
+        if (tournament.status === "completed" && !champion && tournament.format === "ladder") {
+          $("championBanner").hidden = !tournament.ladder?.length;
+          $("championBanner").textContent = `🏆 Ladder leader: ${tournament.ladder?.[0]?.name}`;
+        } else if (tournament.status === "completed" && !champion && tournament.playerStandings?.length) {
+          $("championBanner").hidden = false;
+          $("championBanner").textContent = `🏆 Top player: ${tournament.playerStandings[0].name} (${tournament.playerStandings[0].wins} wins)`;
+        } else if (tournament.status === "completed" && !champion && tournament.standings?.length) {
+          $("championBanner").hidden = false;
+          $("championBanner").textContent = `🏆 League leader: ${tournament.standings.slice().sort((a, b) => b.points - a.points || b.diff - a.diff)[0].name}`;
+        } else if (champion) {
           $("championBanner").textContent = `🏆 Champion: ${champion}`;
         } else if (tournament.format === "round_robin" && tournament.status === "completed") {
           $("championBanner").textContent = leaders.length === 1
             ? `🏆 Round-robin leader: ${leaders[0].team.name} (${topWins} ${topWins === 1 ? "win" : "wins"})`
             : `🤝 Tied on top: ${leaders.map((leader) => leader.team.name).join(", ")} (${topWins} ${topWins === 1 ? "win" : "wins"})`;
         }
-        const value = rankTeamValue(tournament);
+        const value = ["single_elimination", "reseeded_knockout", "round_robin"].includes(tournament.format) ? rankTeamValue(tournament) : [];
         $("valueArea").hidden = !value.length;
         if (value.length) {
           const done = tournament.status === "completed";
@@ -1280,7 +1424,7 @@
         toastTimer = setTimeout(() => toast.classList.remove("show"), 2300);
       }
 
-      const views = { home: "Home", tournaments: "Tournaments", profile: "My profile", ladder: "King of the Court", members: "Members", super: "Super admin", paddles: "Paddle shop" };
+      const views = { home: "Home", tournaments: "Tournaments", profile: "My profile", ladder: "King of the Court", board: "Club board", members: "Members", super: "Super admin", paddles: "Paddle shop" };
       function showView(view) {
         if (!views[view] || (view === "members" && me?.role !== "admin") || (view === "super" && !me?.isSuper)) view = "home";
         for (const id of Object.keys(views)) $(id).hidden = id !== view;
@@ -1292,6 +1436,7 @@
         if (view === "profile") loadProfile().catch(handleDatabaseError);
         if (view === "members") loadMembers().catch(handleDatabaseError);
         if (view === "ladder" && clubId) openKing();
+        if (view === "board" && clubId) board.load();
         if (view === "super") superAdmin.load();
       }
       document.querySelectorAll(".nav button").forEach((button) => {
@@ -1306,6 +1451,17 @@
         });
       });
 
+      function applyFormatForm() {
+        const format = $("tournamentFormat").value;
+        $("formatHelp").textContent = formatHelp[format];
+        for (const label of document.querySelectorAll("#tournamentForm [data-setting]")) {
+          label.hidden = !(formatSettings[format] ?? []).includes(label.dataset.setting);
+        }
+      }
+      $("tournamentFormat").addEventListener("change", applyFormatForm);
+      $("tournamentForm").addEventListener("reset", () => setTimeout(applyFormatForm));
+      applyFormatForm();
+
       $("tournamentForm").addEventListener("submit", async (event) => {
         event.preventDefault();
         const name = $("tournamentName").value.trim();
@@ -1313,7 +1469,10 @@
         try {
           const tournament = await requestApi("/api/tournaments", {
             method: "POST",
-            body: JSON.stringify({ name, format, category: $("newCategory").value, startDate: $("newStartDate").value, endDate: $("newEndDate").value })
+            body: JSON.stringify({
+              name, format, category: $("newCategory").value, startDate: $("newStartDate").value, endDate: $("newEndDate").value,
+              settings: readFormatSettings(format, (key) => $(`set${key[0].toUpperCase()}${key.slice(1)}`).value)
+            })
           });
           $("tournamentForm").reset();
           $("createPanel").open = false;
@@ -1352,15 +1511,33 @@
         if (!state.tournament) return;
         const name = $("teamName").value.trim();
         const players = ["teamPlayer1", "teamPlayer2"].map((id) => $(id).value.trim()).filter(Boolean);
+        if (state.tournament.format === "team_league") {
+          players.push(...$("teamExtra").value.split(",").map((player) => player.trim()).filter(Boolean));
+        }
         try {
           const editing = editingTeamId;
           await requestApi(`/api/tournaments/${state.tournament.id}/teams${editing ? `/${editing}` : ""}`, {
             method: editing ? "PUT" : "POST",
-            body: JSON.stringify({ name, players })
+            body: JSON.stringify({ name, players, gender: $("teamGender").value })
           });
           setTeamEdit(null);
           await refreshTournaments(state.tournament.id);
           notify(editing ? `${name} updated.` : `${name} added to the tournament.`);
+        } catch (error) {
+          handleDatabaseError(error);
+        }
+      });
+
+      $("deleteTournament").addEventListener("click", async () => {
+        const tournament = state.tournament;
+        if (!tournament) return;
+        const typed = prompt(`Delete "${tournament.name}" for good? Its teams, results and discussion are removed and cannot be restored.\n\nType DELETE to confirm.`);
+        if (typed?.trim().toUpperCase() !== "DELETE") return;
+        try {
+          await requestApi(`/api/tournaments/${tournament.id}`, { method: "DELETE" });
+          state.tournament = null;
+          await refreshTournaments(null);
+          notify("Tournament deleted.");
         } catch (error) {
           handleDatabaseError(error);
         }
@@ -1627,6 +1804,7 @@
         $("kingClub").replaceChildren(...me.clubs.map((club) => new Option(club.name, club.id, false, club.id === clubId)));
         ladder.load();
       }
+      $("kingToBoard").addEventListener("click", () => showView("board"));
       $("kingClub").addEventListener("change", async () => {
         const chosen = $("kingClub").value;
         // The rest of the app follows the chosen club, so reload on this screen.
@@ -1719,7 +1897,7 @@
         showAccount();
         clubId = me.clubId;
         // Without a club there is nothing to score or manage.
-        for (const view of ["tournaments", "ladder"]) {
+        for (const view of ["tournaments", "ladder", "board"]) {
           document.querySelector(`.nav button[data-section="${view}"]`).hidden = !clubId;
         }
         $("inviteButton").hidden = !clubId;
@@ -1826,6 +2004,12 @@
       });
 
       const ladder = createLadder({ requestApi, notify, onError: handleDatabaseError });
+      const board = createBoard({ requestApi, notify, onError: handleDatabaseError });
+      const discussion = createBoard({
+        requestApi, notify, onError: handleDatabaseError,
+        prefix: "discussion", container: "discussionPanel", tournamentId: () => state.tournament?.id ?? null
+      });
+      $("discussionPanel").addEventListener("toggle", () => { if ($("discussionPanel").open) discussion.load(); });
 
       // Renaming or deleting a club changes the header, so refresh the account details too.
       const superAdmin = createSuperAdmin({ requestApi, notify, onError: handleDatabaseError, onChange: loadAccount });

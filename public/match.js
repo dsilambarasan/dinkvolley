@@ -1,7 +1,11 @@
 // A finished match can be edited until the tournament is completed. In a knockout, not once a later round has a result.
 function canEditResult(tournament, round, match) {
   if (tournament.status !== "in_progress" || match.status !== "completed") return false;
-  if (tournament.format !== "single_elimination") return true;
+  if (tournament.format === "ladder") return false;
+  const last = tournament.rounds.at(-1);
+  if (tournament.format === "skills_draw") return round.number === last?.number;
+  if (round.stage === "league" && tournament.rounds.some((other) => other.stage === "playoff" && other.status !== "waiting")) return false;
+  if (!["single_elimination", "reseeded_knockout"].includes(tournament.format) && round.stage !== "playoff") return true;
   return !tournament.rounds.some((later) => later.number > round.number &&
     later.matches.some((entry) => entry.status === "completed" || entry.scoreA > 0 || entry.scoreB > 0));
 }
@@ -31,7 +35,7 @@ function createMatchBoard({ requestApi, post, notify, onError, onClose }) {
     for (const side of ["A", "B"]) {
       const team = match[`team${side}`];
       $(`matchTeam${side}`).textContent = team.name;
-      $(`matchPlayers${side}`).textContent = team.players.join(" / ");
+      $(`matchPlayers${side}`).textContent = (team.lineup ?? team.players).join(" / ");
       $(`matchScore${side}`).textContent = match[`score${side}`];
       $(`serving${side}`).style.visibility = live && !won && match.serving === (side === "A" ? 0 : 1) ? "visible" : "hidden";
     }

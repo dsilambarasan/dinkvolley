@@ -45,6 +45,23 @@ Press **Finalize draw** to see the bracket graph before play, then **Start tourn
 
 Open **Tournaments** in the sidebar to create a single-elimination or round-robin tournament. Add at least two teams (up to 32); each team can include up to two player names. Finalizing the draw generates a seeded bracket (including automatic byes) or a full round-robin schedule based on the entered teams. Before any match result is recorded, use **Add or remove teams** to reopen it and rebuild its rounds. Select a winner for each active match, then choose **Add next round** once that round is complete. Round-robin results include a wins/played standings table; tournament drafts, teams, rounds, and results are stored in PostgreSQL.
 
+### Tournament and league formats
+
+Pick the format when you create a tournament; the draw, scoring screens and standings follow it.
+
+| Format | How it runs | Options |
+| --- | --- | --- |
+| Single elimination | Seeded knockout bracket with byes. | none |
+| Round robin | Everyone plays everyone; most wins tops the table. | playoffs: none / top 2 / 4 / 8 |
+| Skill-grouped round robin | Teams are split into skill groups (average DUPR, else seed order); each group plays its own round robin. | groups (2-8), playoffs |
+| Mixed doubles round robin | Add players as a man or woman (equal numbers). Partners rotate each round so everyone partners everyone once; ranked per person. | none |
+| Team league | Teams of 4-8 players; each round is a match night of fixtures, each fixture several games. Fixture win = 2 points, tie = 1. | games per fixture (1-5), playoffs |
+| Ladder league | Ranked list, no schedule. Challenge someone 1-3 places above: a win takes their place (those between drop one), a loss drops you one place. Organizers end the season. | challenge range (1-5) |
+| Skills draw | No teams. Before each session, the players who came are grouped by DUPR into brackets of four (three games each, partners rotate); leftover 3 play singles, 2 play one singles game. Organizers end the series. | none |
+
+Playoffs: when the last league round is complete, **Add next round** seeds the best teams (1 plays the lowest seed, and so on) and then each following round from the winners. The source description of these formats gives no exact scoring or tie-break rules, so the numbers above are defaults; ties in a table go to wins (or fixture points), then game difference, then point difference. King of the Court is its own section in the sidebar.
+
+
 ## Accounts and clubs
 
 Register at `/register`, log in at `/login`. Each account belongs to one or more clubs; players, scoreboard, saved games and tournaments are private to a club. A club is optional: users without one can follow public tournaments nearby. The **first** club created takes over any data saved before accounts existed, so create yours before sharing the app.

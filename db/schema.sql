@@ -314,3 +314,51 @@ CREATE TABLE IF NOT EXISTS password_resets (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS password_resets_user_idx ON password_resets (user_id);
+
+-- The club message board: posts, and replies under them.
+CREATE TABLE IF NOT EXISTS board_posts (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  club_id BIGINT NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  parent_id BIGINT REFERENCES board_posts(id) ON DELETE CASCADE,
+  body TEXT NOT NULL CHECK (char_length(btrim(body)) BETWEEN 1 AND 1000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS board_posts_club_idx ON board_posts (club_id, id DESC);
+CREATE INDEX IF NOT EXISTS board_posts_parent_idx ON board_posts (parent_id);
+
+-- A post can belong to one tournament's discussion instead of the club board.
+ALTER TABLE board_posts ADD COLUMN IF NOT EXISTS tournament_id BIGINT REFERENCES tournaments(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS board_posts_tournament_idx ON board_posts (tournament_id, id DESC);
+
+-- League formats. A tournament's format decides how its rounds are built and how it is ranked.
+ALTER TABLE tournaments DROP CONSTRAINT IF EXISTS tournaments_format_check;
+ALTER TABLE tournaments ADD CONSTRAINT tournaments_format_check CHECK (format IN (
+  'single_elimination', 'round_robin', 'round_robin_groups', 'mixed_doubles',
+  'ladder', 'team_league', 'skills_draw'
+));
+-- Per-format options (number of groups, playoff size, games per fixture, challenge range).
+ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+-- group_no: skill group. position: ladder rank. gender: M or F for mixed doubles.
+-- kind 'pair' rows are partnerships made by the app for rotating-partner formats; they are not shown as teams.
+ALTER TABLE tournament_teams ADD COLUMN IF NOT EXISTS group_no INTEGER;
+ALTER TABLE tournament_teams ADD COLUMN IF NOT EXISTS position INTEGER;
+ALTER TABLE tournament_teams ADD COLUMN IF NOT EXISTS gender TEXT CHECK (gender IN ('M', 'F'));
+ALTER TABLE tournament_teams ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'entry' CHECK (kind IN ('entry', 'pair'));
+
+-- stage: league games first, then playoffs. fixture_no groups the games of one team-league fixture.
+ALTER TABLE tournament_rounds ADD COLUMN IF NOT EXISTS stage TEXT NOT NULL DEFAULT 'league' CHECK (stage IN ('league', 'playoff'));
+ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS fixture_no INTEGER;
+ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS label TEXT;
+
+-- Team league: the players chosen for one game (up to two per side). Empty means not chosen yet.
+ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS players_a TEXT[];
+ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS players_b TEXT[];
+
+-- Re-seeded knockout: each round is drawn again from the winners, ranked by points difference.
+ALTER TABLE tournaments DROP CONSTRAINT IF EXISTS tournaments_format_check;
+ALTER TABLE tournaments ADD CONSTRAINT tournaments_format_check CHECK (format IN (
+  'single_elimination', 'reseeded_knockout', 'round_robin', 'round_robin_groups', 'mixed_doubles',
+  'ladder', 'team_league', 'skills_draw'
+));
