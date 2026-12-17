@@ -101,3 +101,17 @@ npm run super-admin -- person@example.com --remove
 ## Donations
 
 Set `DONATE_URL` in `.env` to your donation page (for example a PayPal.Me, Buy Me a Coffee or Stripe Payment Link address starting with `https://`) and restart. A **Donate** button then appears at the top of the app and opens that page. DinkVolley does not process or record payments.
+
+## Forgot password
+
+The login page has **Forgot your password?**. The person enters their email and is sent a one-time link (valid for 1 hour) to choose a new password. The link is stored only as a hash, it can be used once, and using it signs the person out everywhere. The reply is the same whether or not the email has an account, and a suspended account gets no email. Emails are sent from `support@dinkvolley.com` through that mailbox's SMTP settings in `.env`:
+
+```
+SMTP_HOST=smtp.hostinger.com
+SMTP_PORT=465
+SMTP_USER=support@dinkvolley.com
+SMTP_PASS=the mailbox password
+MAIL_FROM=DinkVolley <support@dinkvolley.com>
+```
+
+Without `SMTP_HOST` nothing is sent. On a local copy (an `http://` `APP_URL`) the email text, including the link, is printed in the server console instead.

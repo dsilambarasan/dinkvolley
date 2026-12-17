@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4ed">
+  <meta name="google-adsense-account" content="ca-pub-7967589780115699">
+  <title>Contact us — DinkVolley</title>
+  <link rel="icon" href="/images/dv.ico" sizes="any">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body>
+  <main class="wide">
+    <a class="brand" href="/" aria-label="DinkVolley home"><picture>
+      <source media="(max-width: 650px)" srcset="/images/mobile-logo-cropped.jpg">
+      <img src="/images/logo-cropped.jpg" alt="DinkVolley">
+    </picture></a>
+    <h1>Contact us</h1>
+    <p id="intro">Questions, feedback or need help? Send us a message and we will reply by email.</p>
+    <p class="error" id="error" role="alert" hidden></p>
+    <p class="notice" id="done" role="status" hidden></p>
+    <form id="contactForm">
+      <label>Name<input name="name" autocomplete="name" maxlength="80" required></label>
+      <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+      <label><span>Phone <span class="optional">(optional)</span></span><input name="phone" type="tel" autocomplete="tel" maxlength="30" inputmode="tel"></label>
+      <label>Message<textarea name="message" rows="6" minlength="10" maxlength="2000" required></textarea></label>
+      <div class="trap" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+      <button type="submit">Send message</button>
+    </form>
+    <p class="switch"><a href="/">Back to DinkVolley</a></p>
+  </main>
+  <script src="/contact-page.js"></script>
+</body>
+</html>

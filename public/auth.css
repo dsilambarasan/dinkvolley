@@ -24,3 +24,10 @@ a { color: #245c3d; font-weight: 800; }
 .eye svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .eye .slash { display: none; }
 .eye[aria-pressed="true"] .slash { display: inline; }
+.notice { padding: 12px 14px; border-radius: 9px; background: #e5f1e7; color: #1d4a31; font-size: 15px; line-height: 1.5; }
+.notice a { color: #245c3d; font-weight: 800; }
+main.wide { width: min(520px, 100%); }
+textarea { width: 100%; padding: 10px 12px; border: 1px solid #dcded3; border-radius: 9px; font: inherit; font-size: 16px; resize: vertical; }
+.optional { font-weight: 500; color: #6b746d; }
+.trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.footer-link { margin-top: 12px; font-size: 14px; }

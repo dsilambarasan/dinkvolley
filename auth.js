@@ -5,6 +5,7 @@ const express = require("express");
 const scrypt = promisify(crypto.scrypt);
 const SESSION_DAYS = 30;
 const INVITE_DAYS = 7;
+const RESET_MINUTES = 60;
 
 const randomToken = () => crypto.randomBytes(32).toString("base64url");
 const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
@@ -39,7 +40,7 @@ class HttpError extends Error {
   }
 }
 
-function createAuth(pool, { appUrl, googleClientId, googleClientSecret }) {
+function createAuth(pool, { appUrl, googleClientId, googleClientSecret, mailer, resetEmail }) {
   const googleEnabled = Boolean(googleClientId && googleClientSecret);
   const redirectUri = `${appUrl}/auth/google/callback`;
   const cookieOptions = { httpOnly: true, sameSite: "lax", secure: appUrl.startsWith("https:"), path: "/" };
@@ -234,6 +235,57 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret }) {
     if (user.suspended_at) throw new HttpError(403, "This account is suspended. Ask a club admin for help.");
     const clubId = await transaction((db) => chooseClub(db, user, text(request.body?.invite)));
     await startSession(response, user.id, clubId);
+    response.json({ ok: true });
+  });
+
+  // Always answers the same way, so nobody can use this to find out which emails have accounts.
+  router.post("/api/auth/forgot", rateLimit, async (request, response) => {
+    const email = text(request.body?.email).toLowerCase();
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "Enter a valid email address.");
+    let message = null;
+    const { rows } = await pool.query("SELECT id, name FROM users WHERE LOWER(email) = $1 AND suspended_at IS NULL", [email]);
+    const user = rows[0];
+    if (user) {
+      await pool.query("DELETE FROM password_resets WHERE expires_at < NOW()");
+      // At most one email a minute and five an hour for each account.
+      const { rows: recent } = await pool.query(
+        `SELECT COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '1 minute')::int AS minute,
+                COUNT(*)::int AS hour FROM password_resets WHERE user_id = $1 AND created_at > NOW() - INTERVAL '1 hour'`, [user.id]
+      );
+      if (recent[0].minute === 0 && recent[0].hour < 5) {
+        const token = randomToken();
+        await pool.query(
+          "INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES ($1, $2, NOW() + make_interval(mins => $3))",
+          [hashToken(token), user.id, RESET_MINUTES]
+        );
+        message = { to: email, ...resetEmail({ name: user.name, link: `${appUrl}/reset#${token}`, appUrl }) };
+      }
+    }
+    response.json({ ok: true });
+    // After answering, so the reply takes the same time whether or not an email goes out.
+    if (message) mailer.send(message).catch((error) => console.error("Reset email failed:", error.message));
+  });
+
+  router.post("/api/auth/reset", rateLimit, async (request, response) => {
+    const token = text(request.body?.token);
+    const password = typeof request.body?.password === "string" ? request.body.password : "";
+    if (password.length < 8 || password.length > 128) throw new HttpError(400, "Use a password of 8 to 128 characters.");
+    const passwordHash = await hashPassword(password);
+    const done = await transaction(async (db) => {
+      const { rows } = await db.query(
+        `DELETE FROM password_resets r USING users u
+         WHERE r.token_hash = $1 AND r.expires_at > NOW() AND u.id = r.user_id AND u.suspended_at IS NULL
+         RETURNING r.user_id`,
+        [hashToken(token)]
+      );
+      if (!rows[0]) return false;
+      await db.query("UPDATE users SET password_hash = $1 WHERE id = $2", [passwordHash, rows[0].user_id]);
+      // Whoever may have had the old password loses access, and any other links stop working.
+      await db.query("DELETE FROM sessions WHERE user_id = $1", [rows[0].user_id]);
+      await db.query("DELETE FROM password_resets WHERE user_id = $1", [rows[0].user_id]);
+      return true;
+    });
+    if (!done) throw new HttpError(410, "This link has expired or was already used. Ask for a new one.");
     response.json({ ok: true });
   });
 

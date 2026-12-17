@@ -1,10 +1,13 @@
 require("dotenv").config();
 
 const path = require("node:path");
+const { readFile, stat } = require("node:fs/promises");
 const express = require("express");
 const { Pool } = require("pg");
 const { createAuth, hashPassword, verifyPassword } = require("./auth");
 const { createProfileRouter } = require("./profile");
+const { createMailer, resetEmail } = require("./mail");
+const { createContactRouter } = require("./contact");
 const { createHomeRouter } = require("./home");
 const { createAdminRouter } = require("./admin");
 const { createLadderRouter } = require("./ladder");
@@ -47,10 +50,13 @@ function readDates(body) {
 }
 
 const appUrl = (process.env.APP_URL || `http://127.0.0.1:${port}`).replace(/\/+$/, "");
+const mailer = createMailer(process.env, appUrl);
 const auth = createAuth(pool, {
   appUrl,
   googleClientId: process.env.GOOGLE_CLIENT_ID,
-  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
+  mailer,
+  resetEmail
 });
 
 // Reject changes sent from other websites.
@@ -198,6 +204,7 @@ app.get("/api/health", async (_request, response, next) => {
 });
 
 app.use(auth.router);
+app.use("/api/contact", createContactRouter({ mailer, to: process.env.CONTACT_TO || "support@dinkvolley.com", appUrl }));
 
 // The donate button only appears when an https link is configured.
 const donateUrl = URL.parse(process.env.DONATE_URL || "");
@@ -1318,19 +1325,45 @@ app.post("/api/games", async (request, response, next) => {
 
 const publicDir = path.join(__dirname, "public");
 
+// Hosting layers keep styles, scripts and images for a week. So each page names its files with the
+// time they last changed (for example /auth.css?v=abc), and a changed file is fetched again at once.
+async function sendPage(response, file) {
+  let html = await readFile(path.join(publicDir, file), "utf8");
+  const versions = new Map();
+  for (const [, , link] of html.matchAll(/\b(src|href|srcset)="(\/[^"?#]+\.(?:css|js|jpg|jpeg|png|ico|webmanifest))"/g)) {
+    if (versions.has(link)) continue;
+    const full = path.join(publicDir, link);
+    const stats = full.startsWith(publicDir + path.sep) ? await stat(full).catch(() => null) : null;
+    versions.set(link, stats ? Math.floor(stats.mtimeMs).toString(36) : null);
+  }
+  html = html.replace(/\b(src|href|srcset)="(\/[^"?#]+\.(?:css|js|jpg|jpeg|png|ico|webmanifest))"/g,
+    (match, attribute, link) => (versions.get(link) ? `${attribute}="${link}?v=${versions.get(link)}"` : match));
+  response.set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }).send(html);
+}
+
 app.get(["/", "/index.html"], async (request, response) => {
   if (!(await auth.loadSession(request))) {
     response.redirect("/login");
     return;
   }
-  response.sendFile(path.join(publicDir, "index.html"));
+  await sendPage(response, "index.html");
 });
-app.get("/login", (_request, response) => response.sendFile(path.join(publicDir, "login.html")));
+app.get("/login", (_request, response) => sendPage(response, "login.html"));
 app.get("/register", (_request, response) => {
   // Keep invite tokens out of the Referer header.
-  response.set("Referrer-Policy", "no-referrer").sendFile(path.join(publicDir, "register.html"));
+  response.set("Referrer-Policy", "no-referrer");
+  return sendPage(response, "register.html");
+});
+app.get("/contact", (_request, response) => sendPage(response, "contact.html"));
+app.get("/forgot", (_request, response) => sendPage(response, "forgot.html"));
+app.get("/reset", (_request, response) => {
+  // The reset token is in the page address, so keep it out of the Referer header.
+  response.set("Referrer-Policy", "no-referrer");
+  return sendPage(response, "reset.html");
 });
 app.get("/favicon.ico", (_request, response) => response.sendFile(path.join(publicDir, "images", "dv.ico")));
+// The same pages opened by file name (for example /login.html) get the same treatment.
+app.get(/^\/(login|register|contact|forgot|reset)\.html$/, (request, response) => sendPage(response, `${request.params[0]}.html`));
 app.use(express.static(publicDir));
 
 app.use((error, _request, response, _next) => {

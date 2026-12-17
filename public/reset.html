@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4ed">
+  <meta name="google-adsense-account" content="ca-pub-7967589780115699">
+  <meta name="robots" content="noindex">
+  <title>Choose a new password — DinkVolley</title>
+  <link rel="icon" href="/images/dv.ico" sizes="any">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body>
+  <main>
+    <a class="brand" href="/" aria-label="DinkVolley home"><picture>
+      <source media="(max-width: 650px)" srcset="/images/mobile-logo-cropped.jpg">
+      <img src="/images/logo-cropped.jpg" alt="DinkVolley">
+    </picture></a>
+    <h1>Choose a new password</h1>
+    <p id="intro">Use at least 8 characters.</p>
+    <p class="error" id="error" role="alert" hidden></p>
+    <p class="notice" id="done" role="status" hidden></p>
+    <form id="resetForm">
+      <label>New password<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+      <label>Type it again<input name="again" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+      <button type="submit">Save new password</button>
+    </form>
+    <p class="switch"><a href="/forgot">Ask for a new link</a> · <a href="/login">Log in</a></p>
+    <p class="switch footer-link"><a href="/contact">Contact us</a></p>
+  </main>
+  <script src="/reset-page.js"></script>
+</body>
+</html>
