@@ -1361,6 +1361,19 @@ app.get("/reset", (_request, response) => {
   response.set("Referrer-Policy", "no-referrer");
   return sendPage(response, "reset.html");
 });
+// For search engines: the pages anyone can open, with the address taken from APP_URL.
+const publicPages = [["/login", "login.html", "1.0"], ["/register", "register.html", "0.8"], ["/contact", "contact.html", "0.5"]];
+app.get("/sitemap.xml", async (_request, response) => {
+  const entries = await Promise.all(publicPages.map(async ([route, file, priority]) => {
+    const { mtime } = await stat(path.join(publicDir, file));
+    return `  <url>\n    <loc>${appUrl}${route}</loc>\n    <lastmod>${mtime.toISOString().slice(0, 10)}</lastmod>\n    <priority>${priority}</priority>\n  </url>`;
+  }));
+  response.set({ "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" })
+    .send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</urlset>\n`);
+});
+app.get("/robots.txt", (_request, response) => {
+  response.type("text/plain").send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /forgot\nDisallow: /reset\n\nSitemap: ${appUrl}/sitemap.xml\n`);
+});
 app.get("/favicon.ico", (_request, response) => response.sendFile(path.join(publicDir, "images", "dv.ico")));
 // The same pages opened by file name (for example /login.html) get the same treatment.
 app.get(/^\/(login|register|contact|forgot|reset)\.html$/, (request, response) => sendPage(response, `${request.params[0]}.html`));
