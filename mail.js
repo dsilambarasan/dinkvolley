@@ -103,9 +103,46 @@ DinkVolley`;
   return { subject: "Your DinkVolley password was changed", text, html };
 }
 
+// To a club's admins when someone asks to join.
+function joinRequestEmail({ adminName, requesterName, requesterEmail, clubName, appUrl }) {
+  const link = `${appUrl}/`;
+  const text = `Hi ${adminName},
+
+${requesterName} (${requesterEmail}) has asked to join ${clubName} on DinkVolley.
+
+Open DinkVolley, go to Members, and approve or reject the request: ${link}
+
+Only approve people you know. If you ignore this, nothing happens and they stay out of the club.
+
+DinkVolley`;
+  const html = shell(`<h2 style="margin:0 0 12px">New request to join ${escapeHtml(clubName)}</h2>
+  <p>Hi ${escapeHtml(adminName)},</p>
+  <p><strong>${escapeHtml(requesterName)}</strong> (${escapeHtml(requesterEmail)}) has asked to join <strong>${escapeHtml(clubName)}</strong>.</p>
+  <p>Open DinkVolley, go to <strong>Members</strong>, and approve or reject the request.</p>${button(link, "Review the request")}
+  <p style="font-size:13px;color:#566058">Only approve people you know. If you ignore this, they stay out of the club.</p>`);
+  return { subject: `${requesterName} wants to join ${clubName}`, text, html };
+}
+
+// To the person who asked, once an admin has decided.
+function joinDecisionEmail({ name, clubName, approved, appUrl }) {
+  const line = approved
+    ? `Good news: an admin of ${clubName} approved your request. You are now a member.`
+    : `An admin of ${clubName} did not approve your request to join. You can ask the club for an invite link if you think this was a mistake.`;
+  const text = `Hi ${name},
+
+${line}
+
+${approved ? `Open DinkVolley: ${appUrl}/login` : ""}
+
+DinkVolley`;
+  const html = shell(`<h2 style="margin:0 0 12px">${approved ? "You're in!" : "Request not approved"}</h2>
+  <p>Hi ${escapeHtml(name)},</p><p>${escapeHtml(line)}</p>${approved ? button(`${appUrl}/login`, "Open DinkVolley") : ""}`);
+  return { subject: approved ? `You joined ${clubName}` : `Your request to join ${clubName}`, text, html };
+}
+
 // Sends without making the person wait, and never lets a mail problem break what they were doing.
 function notify(mailer, to, message) {
   mailer.send({ to, ...message }).catch((error) => console.error(`Email to ${to} failed:`, error.message));
 }
 
-module.exports = { createMailer, resetEmail, welcomeEmail, passwordChangedEmail, notify };
+module.exports = { createMailer, resetEmail, welcomeEmail, passwordChangedEmail, joinRequestEmail, joinDecisionEmail, notify };

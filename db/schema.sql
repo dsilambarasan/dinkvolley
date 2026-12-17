@@ -362,3 +362,11 @@ ALTER TABLE tournaments ADD CONSTRAINT tournaments_format_check CHECK (format IN
   'single_elimination', 'reseeded_knockout', 'round_robin', 'round_robin_groups', 'mixed_doubles',
   'ladder', 'team_league', 'skills_draw'
 ));
+
+-- Club names are unique ignoring case. Skipped (with a notice) if existing clubs already share a name; rename those, then run again.
+DO $$
+BEGIN
+  CREATE UNIQUE INDEX IF NOT EXISTS clubs_name_lower_unique ON clubs (LOWER(btrim(name)));
+EXCEPTION WHEN unique_violation THEN
+  RAISE NOTICE 'Duplicate club names exist; clubs_name_lower_unique not created.';
+END $$;

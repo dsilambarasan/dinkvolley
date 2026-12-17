@@ -63,8 +63,14 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret, mailer, 
   async function createClub(db, userId, name) {
     // The lock makes sure only one club can ever be "the first".
     await db.query("LOCK TABLE clubs IN EXCLUSIVE MODE");
+    // Names are compared ignoring case and extra spaces, so "Riverside  PC" and "riverside pc" count as the same club.
+    const clean = name.replace(/\s+/g, " ").trim().slice(0, 60);
+    const { rows: taken } = await db.query("SELECT 1 FROM clubs WHERE LOWER(btrim(regexp_replace(name, '\\s+', ' ', 'g'))) = LOWER($1)", [clean]);
+    if (taken.length) {
+      throw new HttpError(409, `A club named "${clean}" already exists. Choose a different name, or ask that club's admin for an invite link.`);
+    }
     const { rows: existing } = await db.query("SELECT 1 FROM clubs LIMIT 1");
-    const { rows } = await db.query("INSERT INTO clubs (name) VALUES ($1) RETURNING id", [name.slice(0, 60)]);
+    const { rows } = await db.query("INSERT INTO clubs (name) VALUES ($1) RETURNING id", [clean]);
     const clubId = rows[0].id;
     await db.query("INSERT INTO club_members (club_id, user_id, role) VALUES ($1, $2, 'admin')", [clubId, userId]);
     if (existing.length === 0) {
@@ -363,7 +369,7 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret, mailer, 
 
   router.post("/api/clubs/:clubId/request", requireAuth, async (request, response) => {
     const clubId = clubIdParam(request);
-    await pool.query(
+    const { rowCount } = await pool.query(
       `INSERT INTO join_requests (club_id, user_id)
        SELECT c.id, $2 FROM clubs c WHERE c.id = $1
          AND NOT EXISTS (SELECT 1 FROM club_members m WHERE m.club_id = c.id AND m.user_id = $2)
@@ -371,6 +377,20 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret, mailer, 
       [clubId, request.session.userId]
     );
     response.json({ ok: true });
+    if (!rowCount) return; // already asked, or already a member: no second email
+    // Tell the club's admins, who can approve or reject under Members.
+    const { rows: admins } = await pool.query(
+      `SELECT u.name, u.email, c.name AS "clubName" FROM club_members m
+       JOIN users u ON u.id = m.user_id JOIN clubs c ON c.id = m.club_id
+       WHERE m.club_id = $1 AND m.role = 'admin' AND u.suspended_at IS NULL`,
+      [clubId]
+    );
+    for (const admin of admins) {
+      emails.notify(mailer, admin.email, emails.joinRequest({
+        adminName: admin.name, requesterName: request.session.name, requesterEmail: request.session.email,
+        clubName: admin.clubName, appUrl
+      }));
+    }
   });
 
   router.delete("/api/clubs/:clubId/request", requireAuth, async (request, response) => {

@@ -6,7 +6,7 @@ const express = require("express");
 const { Pool } = require("pg");
 const { createAuth, hashPassword, verifyPassword } = require("./auth");
 const { createProfileRouter } = require("./profile");
-const { createMailer, resetEmail, welcomeEmail, passwordChangedEmail, notify } = require("./mail");
+const { createMailer, resetEmail, welcomeEmail, passwordChangedEmail, joinRequestEmail, joinDecisionEmail, notify } = require("./mail");
 const { createContactRouter } = require("./contact");
 const { createBoardRouter } = require("./board");
 const { createHomeRouter } = require("./home");
@@ -58,9 +58,9 @@ const auth = createAuth(pool, {
   googleClientId: process.env.GOOGLE_CLIENT_ID,
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
   mailer,
-  emails: { reset: resetEmail, welcome: welcomeEmail, passwordChanged: passwordChangedEmail, notify }
+  emails: { reset: resetEmail, welcome: welcomeEmail, passwordChanged: passwordChangedEmail, joinRequest: joinRequestEmail, notify }
 });
-const emailTools = { mailer, appUrl, emails: { welcome: welcomeEmail, passwordChanged: passwordChangedEmail, notify } };
+const emailTools = { mailer, appUrl, emails: { welcome: welcomeEmail, passwordChanged: passwordChangedEmail, joinDecision: joinDecisionEmail, notify } };
 
 // Reject changes sent from other websites.
 app.use((request, response, next) => {
@@ -229,7 +229,7 @@ app.get("/api/config", (_request, response) => {
 });
 app.use(["/api/players", "/api/tournaments", "/api/match", "/api/games"], auth.requireAuth, auth.requireClub);
 app.use("/api/casual", auth.requireAuth, createCasualRouter(pool));
-app.use("/api/admin", auth.requireAuth, auth.requireClub, createAdminRouter(pool));
+app.use("/api/admin", auth.requireAuth, auth.requireClub, createAdminRouter(pool, emailTools));
 app.use("/api/board", auth.requireAuth, auth.requireClub, createBoardRouter(pool));
 app.use("/api/ladder", auth.requireAuth, auth.requireClub, createLadderRouter(pool));
 app.use("/api/profile", auth.requireAuth, createProfileRouter(pool, { hashPassword, verifyPassword, ...emailTools }));

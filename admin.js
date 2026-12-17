@@ -4,7 +4,7 @@ const text = (value) => (typeof value === "string" ? value.trim() : "");
 const isId = (value) => /^\d{1,18}$/.test(value);
 
 // Club admin tools: member roles and player profiles of the club the admin is currently in.
-function createAdminRouter(pool) {
+function createAdminRouter(pool, { mailer, appUrl, emails } = {}) {
   const router = express.Router();
 
   router.use((request, response, next) => {
@@ -70,6 +70,13 @@ function createAdminRouter(pool) {
       if (!rowCount) return [404, "That request is no longer waiting."];
       if (approve) {
         await db.query("INSERT INTO club_members (club_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [clubId, userId]);
+      }
+      const { rows } = await db.query(
+        `SELECT u.name, u.email, c.name AS "clubName" FROM users u, clubs c WHERE u.id = $1 AND c.id = $2`,
+        [userId, clubId]
+      );
+      if (rows[0] && emails) {
+        emails.notify(mailer, rows[0].email, emails.joinDecision({ name: rows[0].name, clubName: rows[0].clubName, approved: approve, appUrl }));
       }
     });
   });
