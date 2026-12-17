@@ -6,7 +6,7 @@ const express = require("express");
 const { Pool } = require("pg");
 const { createAuth, hashPassword, verifyPassword } = require("./auth");
 const { createProfileRouter } = require("./profile");
-const { createMailer, resetEmail } = require("./mail");
+const { createMailer, resetEmail, welcomeEmail, passwordChangedEmail, notify } = require("./mail");
 const { createContactRouter } = require("./contact");
 const { createHomeRouter } = require("./home");
 const { createAdminRouter } = require("./admin");
@@ -56,8 +56,9 @@ const auth = createAuth(pool, {
   googleClientId: process.env.GOOGLE_CLIENT_ID,
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
   mailer,
-  resetEmail
+  emails: { reset: resetEmail, welcome: welcomeEmail, passwordChanged: passwordChangedEmail, notify }
 });
+const emailTools = { mailer, appUrl, emails: { welcome: welcomeEmail, passwordChanged: passwordChangedEmail, notify } };
 
 // Reject changes sent from other websites.
 app.use((request, response, next) => {
@@ -215,8 +216,8 @@ app.use(["/api/players", "/api/tournaments", "/api/match", "/api/games"], auth.r
 app.use("/api/casual", auth.requireAuth, createCasualRouter(pool));
 app.use("/api/admin", auth.requireAuth, auth.requireClub, createAdminRouter(pool));
 app.use("/api/ladder", auth.requireAuth, auth.requireClub, createLadderRouter(pool));
-app.use("/api/profile", auth.requireAuth, createProfileRouter(pool, { hashPassword, verifyPassword }));
-app.use("/api/super", auth.requireAuth, createSuperRouter(pool, hashPassword));
+app.use("/api/profile", auth.requireAuth, createProfileRouter(pool, { hashPassword, verifyPassword, ...emailTools }));
+app.use("/api/super", auth.requireAuth, createSuperRouter(pool, hashPassword, emailTools));
 app.use("/api/home", auth.requireAuth, createHomeRouter(pool, getTournamentDetails));
 
 // Members of the club can view a tournament. Only its organizers and the club's admins can change it.

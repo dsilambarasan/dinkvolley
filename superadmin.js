@@ -4,7 +4,7 @@ const text = (value) => (typeof value === "string" ? value.trim() : "");
 const isId = (value) => /^\d{1,18}$/.test(value);
 
 // Portal-wide tools for super admins: accounts, clubs, memberships and tournaments.
-function createSuperRouter(pool, hashPassword) {
+function createSuperRouter(pool, hashPassword, { mailer, emails, appUrl }) {
   const router = express.Router();
 
   router.use((request, response, next) => {
@@ -71,6 +71,7 @@ function createSuperRouter(pool, hashPassword) {
         await pool.query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2", [userId, request.session.tokenHash]);
       }
       response.json({ ok: true });
+      if (passwordHash) emails.notify(mailer, email, emails.passwordChanged({ name, appUrl, by: "admin" }));
     } catch (error) {
       if (error.code === "23505") return refuse(response, 409, "Another account uses that email.");
       throw error;
@@ -112,6 +113,7 @@ function createSuperRouter(pool, hashPassword) {
       }
       await client.query("COMMIT");
       response.status(201).json({ id: rows[0].id });
+      emails.notify(mailer, email, emails.welcome({ name, appUrl, byAdmin: true }));
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
       throw error;

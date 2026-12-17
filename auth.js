@@ -40,7 +40,7 @@ class HttpError extends Error {
   }
 }
 
-function createAuth(pool, { appUrl, googleClientId, googleClientSecret, mailer, resetEmail }) {
+function createAuth(pool, { appUrl, googleClientId, googleClientSecret, mailer, emails }) {
   const googleEnabled = Boolean(googleClientId && googleClientSecret);
   const redirectUri = `${appUrl}/auth/google/callback`;
   const cookieOptions = { httpOnly: true, sameSite: "lax", secure: appUrl.startsWith("https:"), path: "/" };
@@ -222,6 +222,7 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret, mailer, 
     });
     await startSession(response, userId, clubId);
     response.status(201).json({ ok: true });
+    emails.notify(mailer, email, emails.welcome({ name, appUrl }));
   });
 
   router.post("/api/auth/login", rateLimit, async (request, response) => {
@@ -258,12 +259,12 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret, mailer, 
           "INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES ($1, $2, NOW() + make_interval(mins => $3))",
           [hashToken(token), user.id, RESET_MINUTES]
         );
-        message = { to: email, ...resetEmail({ name: user.name, link: `${appUrl}/reset#${token}`, appUrl }) };
+        message = emails.reset({ name: user.name, link: `${appUrl}/reset#${token}`, appUrl });
       }
     }
     response.json({ ok: true });
     // After answering, so the reply takes the same time whether or not an email goes out.
-    if (message) mailer.send(message).catch((error) => console.error("Reset email failed:", error.message));
+    if (message) emails.notify(mailer, email, message);
   });
 
   router.post("/api/auth/reset", rateLimit, async (request, response) => {
@@ -279,14 +280,15 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret, mailer, 
         [hashToken(token)]
       );
       if (!rows[0]) return false;
-      await db.query("UPDATE users SET password_hash = $1 WHERE id = $2", [passwordHash, rows[0].user_id]);
+      const { rows: person } = await db.query("UPDATE users SET password_hash = $1 WHERE id = $2 RETURNING name, email", [passwordHash, rows[0].user_id]);
       // Whoever may have had the old password loses access, and any other links stop working.
       await db.query("DELETE FROM sessions WHERE user_id = $1", [rows[0].user_id]);
       await db.query("DELETE FROM password_resets WHERE user_id = $1", [rows[0].user_id]);
-      return true;
+      return person[0];
     });
     if (!done) throw new HttpError(410, "This link has expired or was already used. Ask for a new one.");
     response.json({ ok: true });
+    emails.notify(mailer, done.email, emails.passwordChanged({ name: done.name, appUrl }));
   });
 
   router.post("/api/auth/logout", async (request, response) => {
@@ -447,6 +449,7 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret, mailer, 
 
       const email = claims.email.toLowerCase();
       const name = (text(claims.name) || email.split("@")[0]).slice(0, 50);
+      let created = false;
       const { userId, clubId } = await transaction(async (db) => {
         let { rows } = await db.query("SELECT id, name FROM users WHERE google_sub = $1", [claims.sub]);
         if (!rows[0]) {
@@ -464,6 +467,7 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret, mailer, 
             "INSERT INTO users (name, email, google_sub) VALUES ($1, $2, $3) RETURNING id, name",
             [name, email, claims.sub]
           ));
+          created = true;
         }
         // An expired invite should not block signing in.
         const usableInvite = (await findInvite(db, invite)) ? invite : "";
@@ -475,6 +479,7 @@ function createAuth(pool, { appUrl, googleClientId, googleClientSecret, mailer, 
         return;
       }
       await startSession(response, userId, clubId);
+      if (created) emails.notify(mailer, email, emails.welcome({ name, appUrl }));
       response.redirect("/");
     } catch (error) {
       console.error("Google sign-in failed:", error.message);

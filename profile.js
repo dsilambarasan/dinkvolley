@@ -4,7 +4,7 @@ const text = (value) => (typeof value === "string" ? value.trim() : "");
 const MAX_PHOTO = 300 * 1024;
 
 // A person's own profile: display name, photo and password.
-function createProfileRouter(pool, { hashPassword, verifyPassword }) {
+function createProfileRouter(pool, { hashPassword, verifyPassword, mailer, emails, appUrl }) {
   const router = express.Router();
   const refuse = (response, status, error) => response.status(status).json({ error });
 
@@ -89,6 +89,7 @@ function createProfileRouter(pool, { hashPassword, verifyPassword }) {
     await pool.query("UPDATE users SET password_hash = $1 WHERE id = $2", [await hashPassword(next), request.session.userId]);
     await pool.query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2", [request.session.userId, request.session.tokenHash]);
     response.json({ ok: true });
+    emails.notify(mailer, request.session.email, emails.passwordChanged({ name: request.session.name, appUrl }));
   });
 
   return router;
