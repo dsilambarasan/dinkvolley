@@ -1805,12 +1805,14 @@ async function sendPage(response, file) {
   }
   html = html.replace(/\b(src|href|srcset)="(\/[^"?#]+\.(?:css|js|jpg|jpeg|png|ico|webmanifest))"/g,
     (match, attribute, link) => (versions.get(link) ? `${attribute}="${link}?v=${versions.get(link)}"` : match));
+  html = html.replaceAll("__APP_URL__", appUrl);
   response.set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }).send(html);
 }
 
 app.get(["/", "/index.html"], async (request, response) => {
+  // Visitors who are not signed in see the public home page (what search engines index); members go straight to the app.
   if (!(await auth.loadSession(request))) {
-    response.redirect("/login");
+    await sendPage(response, "landing.html");
     return;
   }
   await sendPage(response, "index.html");
@@ -1829,7 +1831,7 @@ app.get("/reset", (_request, response) => {
   return sendPage(response, "reset.html");
 });
 // For search engines: the pages anyone can open, with the address taken from APP_URL.
-const publicPages = [["/login", "login.html", "1.0"], ["/register", "register.html", "0.8"], ["/contact", "contact.html", "0.5"]];
+const publicPages = [["/", "landing.html", "1.0"], ["/login", "login.html", "0.8"], ["/register", "register.html", "0.7"], ["/contact", "contact.html", "0.5"]];
 app.get("/sitemap.xml", async (_request, response) => {
   const entries = await Promise.all(publicPages.map(async ([route, file, priority]) => {
     const { mtime } = await stat(path.join(publicDir, file));
